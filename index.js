@@ -3851,7 +3851,7 @@ new SlashCommandBuilder()
         )
         .addIntegerOption(o =>
             o.setName('messages')
-                .setDescription('?????')
+                .setDescription('عدد الرسائل')
                 .setMinValue(1)
                 .setRequired(false)
         )
@@ -3871,98 +3871,98 @@ new SlashCommandBuilder()
 
     new SlashCommandBuilder()
         .setName('protect')
-        .setDescription('?????')
+        .setDescription('إعدادات الحماية')
         .addSubcommand(sub =>
             sub.setName('channels')
-                .setDescription('?????')
+                .setDescription('حماية القنوات')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
                 .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
                 .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
                 .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
-                    { name: '??? ???????', value: 'strip' },
+                    { name: 'سحب الرولات', value: 'strip' },
                     { name: 'kick', value: 'kick' },
                     { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('roles')
-                .setDescription('?????')
+                .setDescription('حماية الرولات')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
                 .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
                 .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
                 .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
-                    { name: '??? ???????', value: 'strip' },
+                    { name: 'سحب الرولات', value: 'strip' },
                     { name: 'kick', value: 'kick' },
                     { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('bans')
-                .setDescription('?????')
+                .setDescription('حماية الباند')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
                 .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
                 .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
                 .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
-                    { name: '??? ???????', value: 'strip' },
+                    { name: 'سحب الرولات', value: 'strip' },
                     { name: 'kick', value: 'kick' },
                     { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('spam')
-                .setDescription('?????')
+                .setDescription('حماية السبام')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
                 .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(2).setRequired(false))
                 .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
                 .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
-                    { name: '??? ???', value: 'delete' },
-                    { name: '????? ????', value: 'timeout' },
+                    { name: 'حذف فقط', value: 'delete' },
+                    { name: 'إسكات مؤقت', value: 'timeout' },
                     { name: 'kick', value: 'kick' },
                     { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('webhooks')
-                .setDescription('?????')
+                .setDescription('حماية الويبهوك')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
                 .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
                 .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
                 .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
-                    { name: '??? ???????', value: 'strip' },
+                    { name: 'سحب الرولات', value: 'strip' },
                     { name: 'kick', value: 'kick' },
                     { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('bots')
-                .setDescription('?????')
+                .setDescription('حماية البوتات')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
         )
         .addSubcommand(sub =>
             sub.setName('scams')
-                .setDescription('?????')
+                .setDescription('حماية الاحتيال')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
                 .addChannelOption(o => o.setName('channel').setDescription('القناة').addChannelTypes(ChannelType.GuildText).setRequired(false))
                 .addBooleanOption(o => o.setName('clear').setDescription('مسح').setRequired(false))
-                .addBooleanOption(o => o.setName('talk').setDescription('?????').setRequired(false))
+                .addBooleanOption(o => o.setName('talk').setDescription('منع الكلام').setRequired(false))
                 .addBooleanOption(o => o.setName('image').setDescription('الصورة').setRequired(false))
-                .addBooleanOption(o => o.setName('link').setDescription('?????').setRequired(false))
+                .addBooleanOption(o => o.setName('link').setDescription('منع الروابط').setRequired(false))
                 .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
                     { name: 'delete', value: 'delete' },
-                    { name: '????? ????', value: 'timeout' },
+                    { name: 'إسكات مؤقت', value: 'timeout' },
                     { name: 'kick', value: 'kick' },
                     { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('invites')
-                .setDescription('?????')
+                .setDescription('حماية الدعوات')
                 .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
                 .addStringOption(o => o.setName('code').setDescription('بدون وصف').setRequired(false))
                 .addChannelOption(o => o.setName('channel').setDescription('القناة').addChannelTypes(ChannelType.GuildText).setRequired(false))
                 .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
                     { name: 'delete', value: 'delete' },
-                    { name: '????? ????', value: 'timeout' },
+                    { name: 'إسكات مؤقت', value: 'timeout' },
                     { name: 'kick', value: 'kick' },
                     { name: 'ban', value: 'ban' }
                 ).setRequired(false))
@@ -5883,7 +5883,7 @@ client.on('interactionCreate', async interaction => {
                 return interaction.reply({
                     embeds: [
                         new EmbedBuilder()
-                            .setTitle('? ????? ?????')
+                            .setTitle('📊 مستوى العضو')
                             .setThumbnail(user.displayAvatarURL({ extension: 'png', size: 128 }))
                             .setDescription(
                                 `${user}\n\n` +
@@ -5891,7 +5891,7 @@ client.on('interactionCreate', async interaction => {
                                 `???????: **${messages}**\n\n` +
                                 `?????? ??????? ${level + 1}:\n` +
                                 `${bar} **${progress.toFixed(0)}%**\n` +
-                                `\`${messages % required}/${required}\` ?????`
+                                `\`${messages % required}/${required}\` رسالة`
                             )
                             .setColor(0xF5C542)
                     ]
@@ -5922,12 +5922,12 @@ client.on('interactionCreate', async interaction => {
                 await settings.save();
 
 const lines = [
-                    `? ?? ??? ??????? ??????.`,
-                    `??????: **${settings.levelSettings.enabled ? '????' : '????'}**`,
-                    `??? ??????: ${settings.levelSettings.channelId ? `<#${settings.levelSettings.channelId}>` : '??? ??? ???????'}`,
-                    `??????? ??? ???: **${settings.levelSettings.messagesPerLevel}**`
+                    `✅ تم تحديث إعدادات الليفل.`, 
+                    `الحالة: **${settings.levelSettings.enabled ? 'مفعل' : 'معطل'}**`,
+                    `قناة الإعلان: ${settings.levelSettings.channelId ? `<#${settings.levelSettings.channelId}>` : 'نفس قناة الرسالة'}`,
+                    `الرسائل لكل لفل: **${settings.levelSettings.messagesPerLevel}**`
                 ];
-                if (level && role) lines.push(`?????? ????? ${level}: ${role}`);
+                if (level && role) lines.push(`مكافأة المستوى ${level}: ${role}`);
 
                 return interaction.reply({
                     content: lines.join('\n'),
@@ -9518,7 +9518,7 @@ client.on('messageCreate', async message => {
                     ).catch(() => {});
 
                     rewardText = `
-?? ???? ??? ???? ${role}!`;
+🎉 وحصلت على رول ${role}!`;
                 }
             }
 
@@ -9528,7 +9528,7 @@ client.on('messageCreate', async message => {
                 : message.channel;
             const target = (levelChannel && levelChannel.isTextBased && levelChannel.isTextBased()) ? levelChannel : message.channel;
             await target.send({
-                content: `? ${message.author} ??? ??????? **${newLevel}**!${rewardText}`
+                content: `🎉 ${message.author} وصل للمستوى **${newLevel}**!${rewardText}`
             }).catch(() => {});
 
         } else {
