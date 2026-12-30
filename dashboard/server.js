@@ -917,7 +917,13 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // الخطوة 2: ديسكورد يرجّعنا بالكود فنقرأ الحساب ونفتح له جلسة
-    app.get('/api/auth/callback', async (req, res) => {
+        // Alias for custom callback URL
+    app.get('/auth/discord/callback', (req, res) => {
+        const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+        return res.redirect(307, '/api/auth/callback' + qs);
+    });
+
+app.get('/api/auth/callback', async (req, res) => {
         const code = String(req.query.code || '');
         const state = String(req.query.state || '');
         const denied = String(req.query.error || '');
