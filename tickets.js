@@ -11,17 +11,17 @@ const {
 } = require('discord.js');
 
 const DEFAULT_TICKET_MESSAGE =
-    'أهلاً بك 👋 اشرح مشكلتك وسيقوم الفريق بمساعدتك بأقرب وقت.';
+    'مرحباً بك، اضغط على الزر أدناه لفتح تذكرة دعم.';
 
 // علامة تُكتب في موضوع قناة التكت حتى يتمكّن البوت من التعرّف عليها دائماً
 // مهما كان اسم الروم (تكت-اسم، support-اسم، إلخ)
-const TICKET_TOPIC_PREFIX = '🎫 تكت';
+const TICKET_TOPIC_PREFIX = 'تذكرة';
 
 // فاصل يميز قائمة ":دعوت:" داخل الموضوع — نخزّن فيها اللي اتضافوا للتكت
-const TOPIC_GUESTS_MARK = ':دعوت:';
-const TOPIC_GUESTS_PREFIX = 'زوار:';
+const TOPIC_GUESTS_MARK = ':ضيوف:';
+const TOPIC_GUESTS_PREFIX = 'ضيوف:';
 
-const DEFAULT_TICKET_OPTION = { key: 'general', label: 'تكت عام', description: '', emoji: '🎫', staffOnly: false };
+const DEFAULT_TICKET_OPTION = { key: 'general', label: 'دعم عام', description: '', emoji: '🎫', staffOnly: false };
 
 // أقصى عدد خيارات (5 أزرار لكل صف × 5 صفوف)
 const MAX_OPTIONS = 25;

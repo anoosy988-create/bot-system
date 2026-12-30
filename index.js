@@ -431,7 +431,7 @@ async function requireWhitelistPermission(interaction) {
     const isGuildOwner = Boolean(guild?.ownerId) && String(guild.ownerId) === userId;
     if (botOwner || isGuildOwner) return true;
     return interaction.reply({
-        content: `? ??? ????? ???? ??? ?? **???? ?????** ?? **???? ???????**.`,
+        content: `❌ هذا الأمر متاح فقط لـ **مالك البوت** أو **مالك السيرفر**.`,
         ephemeral: true
     });
 }
@@ -3076,7 +3076,7 @@ async function handleSpam(message, prot) {
         Math.max(2, msgLimit),
         timeline
     )) {
-        reason = `????? ????? ???? (???? ?? ${msgLimit} ???? ${Math.round(timeline / 1000)}?)`;
+        reason = `سبام رسائل سريع (أكثر من ${msgLimit} رسائل خلال ${Math.round(timeline / 1000)}ث)`;
         sourceMetric = 'messages';
         protectionCounts.spam.delete(key);
     }
@@ -3092,7 +3092,7 @@ async function handleSpam(message, prot) {
                 Math.max(2, Math.min(Number(msgLimit) || 5, 5)),
                 timeline
             )) {
-                reason = `????? ??? ??????? ???? ${Math.round(timeline / 1000)}?`;
+                reason = `تكرار نفس الرسالة خلال ${Math.round(timeline / 1000)}ث`;
                 sourceMetric = 'repeat';
                 protectionCounts.spam.delete(repeatKey);
             }
@@ -3476,42 +3476,42 @@ const slashCommands = [
 
     new SlashCommandBuilder()
         .setName('jail')
-        .setDescription('??? ???')
+        .setDescription('سجن عضو')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         ),
 
     new SlashCommandBuilder()
         .setName('unjail')
-        .setDescription('?? ??? ???')
+        .setDescription('فك سجن عضو')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         ),
 
     new SlashCommandBuilder()
         .setName('ban')
-        .setDescription('??? ???')
+        .setDescription('حظر عضو')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         )
         .addStringOption(o =>
             o.setName('reason')
-                .setDescription('?????')
+                .setDescription('السبب')
                 .setRequired(false)
         ),
 
     new SlashCommandBuilder()
         .setName('unban')
-        .setDescription('?? ?????')
+        .setDescription('فك حظر عضو')
         
         .addStringOption(o =>
             o.setName('user_id')
@@ -3521,81 +3521,81 @@ const slashCommands = [
 
     new SlashCommandBuilder()
         .setName('kick')
-        .setDescription('??? ???')
+        .setDescription('طرد عضو')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         )
         .addStringOption(o =>
             o.setName('reason')
-                .setDescription('?????')
+                .setDescription('السبب')
                 .setRequired(false)
         ),
 
     new SlashCommandBuilder()
         .setName('timeout')
-        .setDescription('????? ???? ???')
+        .setDescription('إسكات عضو مؤقتاً')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         )
         .addStringOption(o =>
             o.setName('duration')
-                .setDescription('?????')
+                .setDescription('المدة')
                 .setRequired(true)
         ),
 
     new SlashCommandBuilder()
         .setName('untimeout')
-        .setDescription('????? ?????? ???')
+        .setDescription('إزالة إسكات عضو')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         ),
 
     new SlashCommandBuilder()
         .setName('role-add')
-        .setDescription('????? ??? ????')
+        .setDescription('إضافة رول لعضو')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         )
         .addRoleOption(o =>
             o.setName('role')
-                .setDescription('?????')
+                .setDescription('الرول')
                 .setRequired(true)
         ),
 
     new SlashCommandBuilder()
         .setName('role-remove')
-        .setDescription('????? ??? ?? ???')
+        .setDescription('إزالة رول من عضو')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(true)
         )
         .addRoleOption(o =>
             o.setName('role')
-                .setDescription('?????')
+                .setDescription('الرول')
                 .setRequired(true)
         ),
 
     new SlashCommandBuilder()
         .setName('purge')
-        .setDescription('??? ?????')
+        .setDescription('مسح رسائل')
         
         .addIntegerOption(o =>
             o.setName('amount')
-                .setDescription('?????')
+                .setDescription('العدد')
                 .setMinValue(1)
                 .setMaxValue(100)
                 .setRequired(true)
@@ -3603,42 +3603,42 @@ const slashCommands = [
 
     new SlashCommandBuilder()
         .setName('lock')
-        .setDescription('??? ?????')
+        .setDescription('قفل القناة')
         
         .addChannelOption(o =>
             o.setName('channel')
-                .setDescription('?????')
+                .setDescription('القناة')
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(false)
         ),
 
     new SlashCommandBuilder()
         .setName('unlock')
-        .setDescription('??? ?????')
+        .setDescription('فتح القناة')
         
         .addChannelOption(o =>
             o.setName('channel')
-                .setDescription('?????')
+                .setDescription('القناة')
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(false)
         ),
 
     new SlashCommandBuilder()
         .setName('welcome')
-        .setDescription('????? ???????')
+        .setDescription('إعداد الترحيب')
         
         .addSubcommand(sub =>
             sub.setName('set')
                 .setDescription('تعيين الترحيب')
                 .addChannelOption(o =>
                     o.setName('channel')
-                        .setDescription('?????')
+                        .setDescription('القناة')
                         .addChannelTypes(ChannelType.GuildText)
                         .setRequired(true)
                 )
                 .addStringOption(o =>
                     o.setName('message')
-                        .setDescription('???????')
+                        .setDescription('الرسالة')
                         .setRequired(true)
                 )
         )
@@ -3647,7 +3647,7 @@ const slashCommands = [
                 .setDescription('تفعيل أو إيقاف صورة الترحيب (Canvas)')
                 .addBooleanOption(o =>
                     o.setName('enabled')
-                        .setDescription('?????/?????')
+                        .setDescription('تفعيل/تعطيل')
                         .setRequired(true)
                 )
         )
@@ -3663,18 +3663,18 @@ const slashCommands = [
         // ===== صورة الترحيب — أي أحد عنده صلاحية يقدر يحطها =====
         .addSubcommandGroup(group =>
             group.setName('image')
-                .setDescription('??????')
+                .setDescription('الصورة')
                 .addSubcommand(sub =>
                     sub.setName('set')
                         .setDescription('تعيين صورة الترحيب (تجي فوق البطاقة مباشرة)')
                         .addStringOption(o =>
                             o.setName('url')
-                                .setDescription('??????')
+                                .setDescription('الرابط')
                                 .setRequired(false)
                         )
                         .addAttachmentOption(o =>
                             o.setName('file')
-                                .setDescription('???')
+                                .setDescription('ملف')
                                 .setRequired(false)
                         )
                 )
@@ -3686,74 +3686,74 @@ const slashCommands = [
 
     new SlashCommandBuilder()
         .setName('stats')
-        .setDescription('???????? ???????'),
+        .setDescription('إحصائيات السيرفر'),
 
     new SlashCommandBuilder()
         .setName('embed')
-        .setDescription('????? ????? ?????')
+        .setDescription('إرسال رسالة إمبد')
         
         .addStringOption(o =>
             o.setName('description')
-                .setDescription('?????')
+                .setDescription('الوصف')
                 .setRequired(true)
         )
         .addStringOption(o =>
             o.setName('title')
-                .setDescription('???????')
+                .setDescription('العنوان')
                 .setRequired(false)
         )
         .addStringOption(o =>
             o.setName('color')
-                .setDescription('?????')
+                .setDescription('اللون')
                 .setRequired(false)
         )
         .addStringOption(o =>
             o.setName('footer')
-                .setDescription('??????')
+                .setDescription('الفوتر')
                 .setRequired(false)
         )
         .addStringOption(o =>
             o.setName('image')
-                .setDescription('??????')
+                .setDescription('الصورة')
                 .setRequired(false)
         )
         .addStringOption(o =>
             o.setName('thumbnail')
-                .setDescription('?????? ???????')
+                .setDescription('الصورة المصغرة')
                 .setRequired(false)
         )
         .addStringOption(o =>
             o.setName('url')
-                .setDescription('??????')
+                .setDescription('الرابط')
                 .setRequired(false)
         )
         .addChannelOption(o =>
             o.setName('channel')
-                .setDescription('?????')
+                .setDescription('القناة')
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(false)
         )
         .addBooleanOption(o =>
             o.setName('visible')
-                .setDescription('????? ??????')
+                .setDescription('إظهار الرسالة')
                 .setRequired(false)
         ),
 
     new SlashCommandBuilder()
         .setName('autoresponse')
-        .setDescription('?????? ?????????')
+        .setDescription('الردود التلقائية')
         
         .addSubcommand(sub =>
             sub.setName('add')
                 .setDescription('إضافة رد تلقائي')
                 .addStringOption(o =>
                     o.setName('trigger')
-                        .setDescription('??????/??????')
+                        .setDescription('الكلمة/العبارة')
                         .setRequired(true)
                 )
                 .addStringOption(o =>
                     o.setName('response')
-                        .setDescription('????')
+                        .setDescription('الرد')
                         .setRequired(true)
                 )
                 .addBooleanOption(o =>
@@ -3772,24 +3772,24 @@ const slashCommands = [
         )
         .addSubcommand(sub =>
             sub.setName('list')
-                .setDescription('??? ????? ?????? ????')
+                .setDescription('عرض القائمة')
         ),
 
     new SlashCommandBuilder()
         .setName('shortcut')
-        .setDescription('????? ??????????')
+        .setDescription('إدارة الاختصارات')
         
         .addSubcommand(sub =>
             sub.setName('add')
                 .setDescription('إضافة اختصار')
                 .addStringOption(o =>
                     o.setName('name')
-                        .setDescription('?????')
+                        .setDescription('الاسم')
                         .setRequired(true)
                 )
                 .addStringOption(o =>
                     o.setName('command')
-                        .setDescription('?????')
+                        .setDescription('الأمر')
                         .setRequired(true)
                         .addChoices(
                             { name: '🔨 ban', value: 'ban' },
@@ -3822,48 +3822,48 @@ const slashCommands = [
 
     new SlashCommandBuilder()
         .setName('logs')
-        .setDescription('????? ???????')
+        .setDescription('إعداد السجلات')
         ,
 
     new SlashCommandBuilder()
         .setName('level')
-        .setDescription('?????')
+        .setDescription('عرض المستوى')
         
         .addUserOption(o =>
             o.setName('user')
-                .setDescription('?????')
+                .setDescription('العضو')
                 .setRequired(false)
         ),
 
 new SlashCommandBuilder()
         .setName('level-settings')
-        .setDescription('??????? ???? ?????')
+        .setDescription('إعدادات نظام الليفل')
         .addBooleanOption(o =>
             o.setName('enabled')
-                .setDescription('?????/?????')
+                .setDescription('تفعيل/تعطيل')
                 .setRequired(false)
         )
         .addChannelOption(o =>
             o.setName('channel')
-                .setDescription('?????')
+                .setDescription('القناة')
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(false)
         )
         .addIntegerOption(o =>
             o.setName('messages')
-                .setDescription('??? ???????')
+                .setDescription('?????')
                 .setMinValue(1)
                 .setRequired(false)
         )
         .addIntegerOption(o =>
             o.setName('level')
-                .setDescription('?????')
+                .setDescription('عرض المستوى')
                 .setMinValue(1)
                 .setRequired(false)
         )
         .addRoleOption(o =>
             o.setName('role')
-                .setDescription('?????')
+                .setDescription('الرول')
                 .setRequired(false)
         ),
     
@@ -3871,124 +3871,124 @@ new SlashCommandBuilder()
 
     new SlashCommandBuilder()
         .setName('protect')
-        .setDescription('??????? ???????')
+        .setDescription('?????')
         .addSubcommand(sub =>
             sub.setName('channels')
-                .setDescription('????? ??????? (???/?????)')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
-                .addIntegerOption(o => o.setName('limit').setDescription('????').setMinValue(1).setRequired(false))
-                .addIntegerOption(o => o.setName('duration').setDescription('?????').setMinValue(1).setRequired(false))
-                .addStringOption(o => o.setName('action').setDescription('???????').addChoices(
-                    { name: '????? ???', value: 'strip' },
-                    { name: '???', value: 'kick' },
-                    { name: '????', value: 'ban' }
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
+                .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
+                .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
+                .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
+                    { name: '??? ???????', value: 'strip' },
+                    { name: 'kick', value: 'kick' },
+                    { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('roles')
-                .setDescription('????? ????? (???/?????/?????)')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
-                .addIntegerOption(o => o.setName('limit').setDescription('????').setMinValue(1).setRequired(false))
-                .addIntegerOption(o => o.setName('duration').setDescription('?????').setMinValue(1).setRequired(false))
-                .addStringOption(o => o.setName('action').setDescription('???????').addChoices(
-                    { name: '????? ???', value: 'strip' },
-                    { name: '???', value: 'kick' },
-                    { name: '????', value: 'ban' }
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
+                .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
+                .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
+                .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
+                    { name: '??? ???????', value: 'strip' },
+                    { name: 'kick', value: 'kick' },
+                    { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('bans')
-                .setDescription('????? ?????? (??? ?????)')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
-                .addIntegerOption(o => o.setName('limit').setDescription('????').setMinValue(1).setRequired(false))
-                .addIntegerOption(o => o.setName('duration').setDescription('?????').setMinValue(1).setRequired(false))
-                .addStringOption(o => o.setName('action').setDescription('???????').addChoices(
-                    { name: '????? ???', value: 'strip' },
-                    { name: '???', value: 'kick' },
-                    { name: '????', value: 'ban' }
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
+                .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
+                .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
+                .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
+                    { name: '??? ???????', value: 'strip' },
+                    { name: 'kick', value: 'kick' },
+                    { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('spam')
-                .setDescription('????? ?????? (?????/????? ???????)')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
-                .addIntegerOption(o => o.setName('limit').setDescription('????').setMinValue(2).setRequired(false))
-                .addIntegerOption(o => o.setName('duration').setDescription('?????').setMinValue(1).setRequired(false))
-                .addStringOption(o => o.setName('action').setDescription('???????').addChoices(
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
+                .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(2).setRequired(false))
+                .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
+                .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
                     { name: '??? ???', value: 'delete' },
-                    { name: '???? ???', value: 'timeout' },
-                    { name: '???', value: 'kick' },
-                    { name: '????', value: 'ban' }
+                    { name: '????? ????', value: 'timeout' },
+                    { name: 'kick', value: 'kick' },
+                    { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('webhooks')
-                .setDescription('????? ????????')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
-                .addIntegerOption(o => o.setName('limit').setDescription('????').setMinValue(1).setRequired(false))
-                .addIntegerOption(o => o.setName('duration').setDescription('?????').setMinValue(1).setRequired(false))
-                .addStringOption(o => o.setName('action').setDescription('???????').addChoices(
-                    { name: '????? ???', value: 'strip' },
-                    { name: '???', value: 'kick' },
-                    { name: '????', value: 'ban' }
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
+                .addIntegerOption(o => o.setName('limit').setDescription('الحد').setMinValue(1).setRequired(false))
+                .addIntegerOption(o => o.setName('duration').setDescription('المدة').setMinValue(1).setRequired(false))
+                .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
+                    { name: '??? ???????', value: 'strip' },
+                    { name: 'kick', value: 'kick' },
+                    { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('bots')
-                .setDescription('????? ????? ???????')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
         )
         .addSubcommand(sub =>
             sub.setName('scams')
-                .setDescription('????? ???????/??????')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
-                .addChannelOption(o => o.setName('channel').setDescription('?????').addChannelTypes(ChannelType.GuildText).setRequired(false))
-                .addBooleanOption(o => o.setName('clear').setDescription('???').setRequired(false))
-                .addBooleanOption(o => o.setName('talk').setDescription('??? ??????').setRequired(false))
-                .addBooleanOption(o => o.setName('image').setDescription('??????').setRequired(false))
-                .addBooleanOption(o => o.setName('link').setDescription('??? ???????').setRequired(false))
-                .addStringOption(o => o.setName('action').setDescription('???????').addChoices(
-                    { name: '???', value: 'delete' },
-                    { name: '???? ???', value: 'timeout' },
-                    { name: '???', value: 'kick' },
-                    { name: '????', value: 'ban' }
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
+                .addChannelOption(o => o.setName('channel').setDescription('القناة').addChannelTypes(ChannelType.GuildText).setRequired(false))
+                .addBooleanOption(o => o.setName('clear').setDescription('مسح').setRequired(false))
+                .addBooleanOption(o => o.setName('talk').setDescription('?????').setRequired(false))
+                .addBooleanOption(o => o.setName('image').setDescription('الصورة').setRequired(false))
+                .addBooleanOption(o => o.setName('link').setDescription('?????').setRequired(false))
+                .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
+                    { name: 'delete', value: 'delete' },
+                    { name: '????? ????', value: 'timeout' },
+                    { name: 'kick', value: 'kick' },
+                    { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('invites')
-                .setDescription('????? ????? ???????')
-                .addBooleanOption(o => o.setName('enabled').setDescription('?????/?????').setRequired(true))
-                .addStringOption(o => o.setName('code').setDescription('?????').setRequired(false))
-                .addChannelOption(o => o.setName('channel').setDescription('?????').addChannelTypes(ChannelType.GuildText).setRequired(false))
-                .addStringOption(o => o.setName('action').setDescription('???????').addChoices(
-                    { name: '???', value: 'delete' },
-                    { name: '???? ???', value: 'timeout' },
-                    { name: '???', value: 'kick' },
-                    { name: '????', value: 'ban' }
+                .setDescription('?????')
+                .addBooleanOption(o => o.setName('enabled').setDescription('تفعيل/تعطيل').setRequired(true))
+                .addStringOption(o => o.setName('code').setDescription('بدون وصف').setRequired(false))
+                .addChannelOption(o => o.setName('channel').setDescription('القناة').addChannelTypes(ChannelType.GuildText).setRequired(false))
+                .addStringOption(o => o.setName('action').setDescription('الإجراء').addChoices(
+                    { name: 'delete', value: 'delete' },
+                    { name: '????? ????', value: 'timeout' },
+                    { name: 'kick', value: 'kick' },
+                    { name: 'ban', value: 'ban' }
                 ).setRequired(false))
         )
         .addSubcommand(sub =>
             sub.setName('status')
-                .setDescription('??? ???? ???????')
+                .setDescription('الحالة')
         ),
     new SlashCommandBuilder()
         .setName('whitelist')
-        .setDescription('????? ?????? ????')
+        .setDescription('القائمة البيضاء')
         .addSubcommand(sub =>
             sub.setName('add')
-                .setDescription('????? ??? ?????? ????')
+                .setDescription('إضافة')
                 .addUserOption(o =>
                     o.setName('user')
-                        .setDescription('?????')
+                        .setDescription('العضو')
                         .setRequired(true)
                 )
         )
         .addSubcommand(sub =>
             sub.setName('remove')
-                .setDescription('????? ??? ?? ?????? ????')
+                .setDescription('حذف')
                 .addUserOption(o =>
                     o.setName('user')
-                        .setDescription('?????')
+                        .setDescription('العضو')
                         .setRequired(true)
                 )
         )
@@ -3998,21 +3998,21 @@ new SlashCommandBuilder()
         ),
     new SlashCommandBuilder()
         .setName('backup')
-        .setDescription('???/??????? ?????????'),
+        .setDescription('النسخ الاحتياطي'),
     new SlashCommandBuilder()
         .setName('restore')
         .setDescription('Restore from last backup. OWNER ONLY - recreates deleted channels/roles.'),
 
     new SlashCommandBuilder()
         .setName('ticket')
-        .setDescription('???? ???????')
+        .setDescription('نظام التذاكر')
 
         .addSubcommand(sub =>
             sub.setName('setup')
                 .setDescription('تفعيل النظام وتحديد روم اللوحة والكاتقري ورتبة الدعم')
                 .addChannelOption(o =>
                     o.setName('channel')
-                        .setDescription('?????')
+                        .setDescription('القناة')
                         .addChannelTypes(ChannelType.GuildText)
                         .setRequired(true)
                 )
@@ -4024,7 +4024,7 @@ new SlashCommandBuilder()
                 )
                 .addRoleOption(o =>
                     o.setName('role')
-                        .setDescription('?????')
+                        .setDescription('الرول')
                         .setRequired(false)
                 )
                 .addChannelOption(o =>
@@ -4035,7 +4035,7 @@ new SlashCommandBuilder()
                 )
                 .addStringOption(o =>
                     o.setName('message')
-                        .setDescription('???????')
+                        .setDescription('الرسالة')
                         .setRequired(false)
                 )
         )
@@ -4044,7 +4044,7 @@ new SlashCommandBuilder()
                 .setDescription('نشر رسالة لوحة التكتات بروم (الافتراضي: روم اللوحة)')
                 .addChannelOption(o =>
                     o.setName('channel')
-                        .setDescription('?????')
+                        .setDescription('القناة')
                         .addChannelTypes(ChannelType.GuildText)
                         .setRequired(false)
                 )
@@ -4074,7 +4074,7 @@ new SlashCommandBuilder()
                 )
                 .addStringOption(o =>
                     o.setName('description')
-                        .setDescription('?????')
+                        .setDescription('الوصف')
                         .setRequired(false)
                 )
                 .addStringOption(o =>
@@ -4104,32 +4104,32 @@ new SlashCommandBuilder()
         // ===== صورة الإيمبد داخل التكت =====
         .addSubcommandGroup(group =>
             group.setName('image')
-                .setDescription('??????')
+                .setDescription('الصورة')
                 .addSubcommand(sub =>
                     sub.setName('set')
                         .setDescription('تعيين صورة الإيمبد برابط أو بمرفق')
                         .addStringOption(o =>
                             o.setName('url')
-                                .setDescription('??????')
+                                .setDescription('الرابط')
                                 .setRequired(false)
                         )
                         .addAttachmentOption(o =>
                             o.setName('file')
-                                .setDescription('???')
+                                .setDescription('ملف')
                                 .setRequired(false)
                         )
                 )
                 .addSubcommand(sub =>
                     sub.setName('panel')
-                        .setDescription('???? ??????')
+                        .setDescription('لوحة التحكم')
                         .addStringOption(o =>
                             o.setName('url')
-                                .setDescription('??????')
+                                .setDescription('الرابط')
                                 .setRequired(false)
                         )
                         .addAttachmentOption(o =>
                             o.setName('file')
-                                .setDescription('???')
+                                .setDescription('ملف')
                                 .setRequired(false)
                         )
                 )
@@ -4145,7 +4145,7 @@ new SlashCommandBuilder()
                 .setDescription('إضافة شخص للتكت (يعطيه صلاحية seeing + كتابة)')
                 .addUserOption(o =>
                     o.setName('user')
-                        .setDescription('?????')
+                        .setDescription('العضو')
                         .setRequired(true)
                 )
         )
@@ -4154,7 +4154,7 @@ new SlashCommandBuilder()
                 .setDescription('طرد شخص من التكت (يلغي صلاحيته)')
                 .addUserOption(o =>
                     o.setName('user')
-                        .setDescription('?????')
+                        .setDescription('العضو')
                         .setRequired(true)
                 )
         )
@@ -4168,7 +4168,7 @@ new SlashCommandBuilder()
         .setDescription('انشر لوحة التكتات في روم (أضف الخيارات من الداشبورد أولاً)')
         .addChannelOption(o =>
             o.setName('channel')
-                .setDescription('?????')
+                .setDescription('القناة')
                 .addChannelTypes(ChannelType.GuildText)
                 .setRequired(true)
         ),
@@ -4184,7 +4184,7 @@ new SlashCommandBuilder()
                 .setDescription('نشر زر "تسجيل الدخول" في روم عشان الأعضاء')
                 .addChannelOption(o =>
                     o.setName('channel')
-                        .setDescription('?????')
+                        .setDescription('القناة')
                         .addChannelTypes(ChannelType.GuildText)
                         .setRequired(false)
                 )
@@ -4202,7 +4202,7 @@ new SlashCommandBuilder()
                 .setDescription('إلغاء تفعيل عضو من الداشبورد (للمالك فقط)')
                 .addUserOption(o =>
                     o.setName('user')
-                        .setDescription('?????')
+                        .setDescription('العضو')
                         .setRequired(true)
                 )
         ),

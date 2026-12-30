@@ -703,9 +703,9 @@ async function renderServer(guildId) {
         }
 
         // ما عنده صلاحية الوايت ليست + كان على التبويب = ارجعه لتبويب يقدر يشوفه
-        // (الوايت 리스트 وحدها مقفولة على المالك/صاحب السيرفر — والباقي مفتوح للجميع)
+        // (الوايت ليست للمالك/صاحب السيرفر، والحماية لراعي البوت، والباقي مفتوح)
         if (!data.canManageWhitelist && currentTab === 'whitelist') {
-            currentTab = 'overview';
+            currentTab = data.canManageProtections ? 'protection' : 'overview';
         }
 
         renderServerShell(data);
@@ -790,98 +790,39 @@ function renderTab(tab) {
 
 /* ---------- OVERVIEW ---------- */
 
-async function renderOverview() {
+function renderOverview() {
     const g = GUILD.guild;
     const s = GUILD.settings;
     const prot = s.protections || {};
+
     const enabledCount = Object.values(prot).filter(p => p && p.enabled).length;
+
+    const memberSearch = `
+        <div class="panel-card">
+            <h3>🔍 بحث عن عضو</h3>
+            <div class="search-box">
+                <input id="ov-search" placeholder="اكتب اسم العضو...">
+            </div>
+            <div class="members-results" id="ov-results"></div>
+        </div>`;
 
     panelHTML(`
         <div class="panel-card">
             <h3>${escapeHtml(g.name)}</h3>
             <div class="form-grid">
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num">${fmtNum(g.memberCount)}</div><div class="lbl">???????</div></div>
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:var(--green)">${enabledCount} / ${Object.keys(prot).length}</div><div class="lbl">?????? ??????</div></div>
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num" id="ov-joins-today" style="color:var(--cyan)">...</div><div class="lbl">???? ????? (??????)</div></div>
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num" id="ov-bans" style="color:#f59e0b">...</div><div class="lbl">?????????</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num">${fmtNum(g.memberCount)}</div><div class="lbl">الأعضاء</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:var(--green)">${enabledCount} / ${Object.keys(prot).length}</div><div class="lbl">حمايات مفعّلة</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:${s.welcome.enabled ? 'var(--green)' : 'var(--muted)'}">${s.welcome.enabled ? 'ON' : 'OFF'}</div><div class="lbl">الترحيب</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:${s.tickets?.enabled ? 'var(--green)' : 'var(--muted)'}">${s.tickets?.enabled ? 'ON' : 'OFF'}</div><div class="lbl">التكتات</div></div>
             </div>
         </div>
-
-        <div class="panel-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-                <div>
-                    <h3 style="margin:0">?? ???? ??????? (????)</h3>
-                    <div style="color:var(--muted);font-size:12px;margin-top:6px">???? ??? + ???? ?????? ??? 7 ????</div>
-                </div>
-                <div id="ov-health-pill" style="padding:8px 12px;border-radius:999px;background:rgba(88,101,242,.12);border:1px solid rgba(88,101,242,.25);font-weight:800">Health: ...%</div>
-            </div>
-            <div style="margin-top:14px;display:grid;grid-template-columns:1.4fr 1fr;gap:14px" class="ov-analytics-grid">
-                <div style="background:var(--bg-2);border:1px solid var(--line);border-radius:14px;padding:12px">
-                    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">?????? ???? 7 ????</div>
-                    <div id="ov-bars" style="display:flex;align-items:flex-end;gap:8px;height:160px"></div>
-                    <div id="ov-bars-labels" style="display:flex;gap:8px;margin-top:8px;font-size:10px;color:var(--muted)"></div>
-                </div>
-                <div style="background:var(--bg-2);border:1px solid var(--line);border-radius:14px;padding:12px">
-                    <div style="font-size:12px;color:var(--muted);margin-bottom:10px">?????? ?????</div>
-                    <div class="mini-metrics">
-                        <div class="mini-metric"><span>???? 7 ????</span><b id="ov-joins7">...</b></div>
-                        <div class="mini-metric"><span>???? ???? (??????)</span><b id="ov-active">...</b></div>
-                        <div class="mini-metric"><span>??????? ????? (7 ????)</span><b id="ov-mod7">...</b></div>
-                        <div class="mini-metric"><span>???? ???????</span><b id="ov-health-text">...</b></div>
-                    </div>
-                    <div style="margin-top:12px;height:10px;background:#1a2030;border-radius:999px;overflow:hidden;border:1px solid var(--line)">
-                        <div id="ov-health-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#5865F2);transition:width .5s ease"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="panel-card">
-            <h3>?? ??? ?? ???</h3>
-            <div class="search-box">
-                <input id="ov-search" placeholder="???? ??? ?????...">
-            </div>
-            <div class="members-results" id="ov-results"></div>
-        </div>
+        ${memberSearch}
     `);
 
     $('#ov-search').oninput = debounce(async e => {
         const q = e.target.value.trim();
-        await memberSearch('ov-results', q, '?? ?????');
+        await memberSearch('ov-results', q, 'في السيرفر');
     }, 250);
-
-    loadOverviewAnalytics();
-}
-
-async function loadOverviewAnalytics() {
-    try {
-        const data = await api(`/api/server/${currentGuildId}/analytics`);
-        const a = data.analytics || {};
-        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-        set('ov-joins-today', fmtNum(a.joinsToday || 0));
-        set('ov-bans', fmtNum(a.bansCount || 0));
-        set('ov-joins7', fmtNum(a.joins7 || 0));
-        set('ov-active', fmtNum(a.activeApprox || 0));
-        set('ov-mod7', fmtNum(a.modActions7 || 0));
-        const health = Math.max(0, Math.min(100, Number(a.health || 0)));
-        set('ov-health-pill', `Health: ${health}%`);
-        set('ov-health-text', health >= 75 ? '?????' : health >= 50 ? '???' : '????? ??????');
-        const hb = document.getElementById('ov-health-bar');
-        if (hb) hb.style.width = health + '%';
-
-        const series = Array.isArray(a.series) ? a.series : [];
-        const max = Math.max(1, ...series.map(x => Number(x.joins||0)));
-        const bars = document.getElementById('ov-bars');
-        const labels = document.getElementById('ov-bars-labels');
-        if (bars) bars.innerHTML = series.map(x => {
-            const h = Math.max(6, Math.round((Number(x.joins||0)/max)*140));
-            return `<div title="${String(x.day)}: ${Number(x.joins||0)}" style="flex:1;min-width:0;display:flex;align-items:flex-end"><div style="width:100%;height:${h}px;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,#7c8cff,#5865F2);box-shadow:0 6px 18px rgba(88,101,242,.25)"></div></div>`;
-        }).join('');
-        if (labels) labels.innerHTML = series.map(x => `<div style="flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${String(x.day).slice(5)}</div>`).join('');
-    } catch (e) {
-        ['ov-joins-today','ov-bans','ov-joins7','ov-active','ov-mod7','ov-health-text'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent='?'; });
-        const pill = document.getElementById('ov-health-pill'); if (pill) pill.textContent = 'Health: ?';
-    }
 }
 
 let debounceTimer;
@@ -1553,6 +1494,43 @@ function protectionCardHTML(typeKey, conf) {
 
 function renderProtection() {
     const prot = GUILD.settings.protections || {};
+
+    // 🔒 إعدادات الحماية = راعي البوت (الي رتّب البوت) فقط.
+    // الباقي يدخل ويشوف، بس ما يقدر يغيّر حدود أو عقوبات.
+    if (!GUILD.canManageProtections) {
+        const rows = Object.keys(PROTECTION_METRICS)
+            .map(key => {
+                const conf = prot[key] || {};
+                return `
+                    <div class="item">
+                        <div class="grow">
+                            <b>${escapeHtml(PROTECTION_LABELS[key] || key)}</b>
+                            <small style="display:block;color:${conf.enabled ? 'var(--green)' : 'var(--muted)'};font-size:12px">
+                                ${conf.enabled ? '🟢 مفعّلة' : '🔴 مقفلة'}
+                            </small>
+                        </div>
+                        <span class="tag-lock">🔒 للقراءة فقط</span>
+                    </div>`;
+            })
+            .join('');
+
+        panelHTML(`
+            <div class="panel-card" style="border-color:var(--red-dark)">
+                <h3>🔒 إعدادات الحماية</h3>
+                <div class="section-note">
+                    هذي الإعدادات <b>لراعي البوت</b> (الي رتّب البوت) فقط — تقدر تشوف حالة كل حماية،
+                    بس ما تقدر تفتحها أو تغيّر حدودها أو عقوباتها من هنا.
+                    <br>تبي تعدّلها؟ كلّم صاحب البوت.
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <h3>📋 حالة الحمايات (${Object.keys(PROTECTION_METRICS).length})</h3>
+                <div class="item-list">${rows || '<div style="color:var(--muted)">ما فيه حمايات.</div>'}</div>
+            </div>
+        `);
+        return;
+    }
 
     panelHTML(`
         <div class="panel-card" style="border-color:var(--red-dark)">
@@ -2404,14 +2382,11 @@ async function removeAR(i) {
 /* ---------- SHORTCUTS (مجموعة حسب الأمر) ---------- */
 
 const SHORTCUT_COMMANDS = [
-    { key: 'ban', label: '🔨 حظر (Ban)', hint: 'اختصار كلمة أو كلمتين أو ثلاث كلمات + المنشن — يبند البوت العضو فوراً. العضو ينكتب منشن أو يوزرنيم أو آيدي.' },
-    { key: 'kick', label: '👢 طرد (Kick)', hint: 'اختصار للطرد — العضو منشن أو يوزرنيم أو آيدي.' },
-    { key: 'timeout', label: '⏱️ تايم أوت', hint: 'مثال: يسكت @عضو 10m — أو يسكت ahmed 10m (العضو بالاسم والرتبة اختيارية).' },
-    { key: 'jail', label: '🔒 سجن', hint: 'سجن فوري — العضو منشن أو يوزرنيم أو آيدي.' },
-    { key: 'unjail', label: '🔓 فك السجن', hint: 'فك السجن — العضو منشن أو يوزرنيم أو آيدي.' },
-    { key: 'untimeout', label: '🔓 فك التايم أوت', hint: 'يرفع التايم أوت عن العضو — منشن أو يوزرنيم أو آيدي.' },
-    { key: 'role-add', label: '🎭 إعطاء رتبة', hint: 'مثال: ر @عضو @رتبة — أو ر ahmed مشرف (اسم الرتبة جزئي كافي) — أو ر @عضو 123456789012345678 (آيدي الرتبة).' },
-    { key: 'role-remove', label: '🎭 سحب رتبة', hint: 'نفس حق إعطاء الرتبة: منشن أو اسم الرتبة أو آيديها.' },
+    { key: 'ban', label: '🔨 حظر (Ban)', hint: 'اختصار كلمة أو كلمتين أو ثلاث كلمات + المنشن — يبند البوت العضو فوراً.' },
+    { key: 'kick', label: '👢 طرد (Kick)', hint: 'اختصار للطرد مع المنشن.' },
+    { key: 'timeout', label: '⏱️ تايم أوت', hint: 'مثال: يسكت مع المنشن والمدة (مثال: 10m).' },
+    { key: 'jail', label: '🔒 سجن', hint: 'سجن فوري مع المنشن.' },
+    { key: 'unjail', label: '🔓 فك السجن', hint: 'فك السجن مع المنشن.' },
     { key: 'unban', label: '🔓 فك الحظر', hint: 'فك الحظر بآيدي العضو.' },
     { key: 'purge', label: '🗑️ مسح الرسائل', hint: 'يمسح رسائل الشات بالعدد.' },
     { key: 'lock', label: '🔒 قفل روم', hint: 'يقفل الروم المؤلَّف.' },
@@ -2422,46 +2397,6 @@ function shortcutsFor(command) {
     return (GUILD.settings.shortcuts || [])
         .map((s, i) => ({ ...s, i }))
         .filter(s => s.command === command);
-}
-
-// ⭐ شبكة أمان: أي اختصار سويته من أمر سلاش ما كان موجود بـ SHORTCUT_COMMANDS
-// (مثلاً أمر جديد نضيفه لاحقاً) يظهر هنا بدال ما يختفي من الموقع.
-//Requirement: كل value في قائمة /shortcut add بالسلة يطلع بالموقع — الاختبار يتأكد.
-function orphanShortcutGroups() {
-    const known = new Set(SHORTCUT_COMMANDS.map(c => c.key));
-
-    const orphans = [...new Set(
-        (GUILD.settings.shortcuts || [])
-            .map(s => s?.command)
-            .filter(c => c && !known.has(c))
-    )];
-
-    if (!orphans.length) return '';
-
-    return orphans.map(key => {
-        const list = shortcutsFor(key);
-        const open = openScGroup === key;
-        return `
-            <div class="panel-card sc-group">
-                <button type="button" class="sc-group-head" data-action="toggle-shortcut-group" data-command="${escapeHtml(key)}">
-                    <span>⚙️ ${escapeHtml(key)}</span>
-                    <span class="sc-badge">${list.length}</span>
-                    <span class="sc-arrow ${open ? 'open' : ''}">▼</span>
-                </button>
-                <div class="sc-group-body ${open ? 'open' : ''}" id="sc-body-${escapeHtml(key)}">
-                    <div style="color:var(--muted);font-size:12px;margin-bottom:10px">أمر إداري أضافه أمر سلاش — ما له وصف جاهز بالموقع.</div>
-                    <div class="sc-chips" id="sc-list-${escapeHtml(key)}">
-                        ${list.map(s => `
-                            <span class="sc-chip">
-                                ${escapeHtml(s.name)}
-                                <button type="button" class="sc-chip-x" data-action="remove-shortcut" data-command="${escapeHtml(key)}" data-index="${s.i}" title="حذف">✖</button>
-                            </span>
-                        `).join('')}
-                    </div>
-                </div>
-            </div>
-        `;
-    }).join('');
 }
 
 let openScGroup = 'ban';
@@ -2510,10 +2445,9 @@ function renderShortcuts() {
     panelHTML(`
         <div class="panel-card">
             <h3>⚡ الاختصارات حسب الأمر</h3>
-            <div class="section-note">اضغط على أي أمر إداري تنزل تحت مباشرة قائمته: تشوف اختصاراته وتضيف اختصارك — كلمة واحدة، كلمتين أو ثلاث كلمات. لما يكتب العضو الاختصار في الروم ينفذ البوت الأمر فوراً.<br>كل شي تسويه بأمر سلاش (<code>/shortcut</code> أو الردود التلقائية) يظهر هنا مباشرة.</div>
+            <div class="section-note">اضغط على أي أمر إداري تنزل تحت مباشرة قائمته: تشوف اختصاراته وتضيف اختصارك — كلمة واحدة، كلمتين أو ثلاث كلمات. لما يكتب العضو الاختصار في الروم ينفذ البوت الأمر فوراً.</div>
         </div>
         ${shortcutGroupsHTML()}
-        ${orphanShortcutGroups()}
     `);
 }
 
