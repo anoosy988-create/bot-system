@@ -790,39 +790,98 @@ function renderTab(tab) {
 
 /* ---------- OVERVIEW ---------- */
 
-function renderOverview() {
+async function renderOverview() {
     const g = GUILD.guild;
     const s = GUILD.settings;
     const prot = s.protections || {};
-
     const enabledCount = Object.values(prot).filter(p => p && p.enabled).length;
-
-    const memberSearch = `
-        <div class="panel-card">
-            <h3>🔍 بحث عن عضو</h3>
-            <div class="search-box">
-                <input id="ov-search" placeholder="اكتب اسم العضو...">
-            </div>
-            <div class="members-results" id="ov-results"></div>
-        </div>`;
 
     panelHTML(`
         <div class="panel-card">
             <h3>${escapeHtml(g.name)}</h3>
             <div class="form-grid">
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num">${fmtNum(g.memberCount)}</div><div class="lbl">الأعضاء</div></div>
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:var(--green)">${enabledCount} / ${Object.keys(prot).length}</div><div class="lbl">حمايات مفعّلة</div></div>
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:${s.welcome.enabled ? 'var(--green)' : 'var(--muted)'}">${s.welcome.enabled ? 'ON' : 'OFF'}</div><div class="lbl">الترحيب</div></div>
-                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:${s.tickets?.enabled ? 'var(--green)' : 'var(--muted)'}">${s.tickets?.enabled ? 'ON' : 'OFF'}</div><div class="lbl">التكتات</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num">${fmtNum(g.memberCount)}</div><div class="lbl">???????</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num" style="color:var(--green)">${enabledCount} / ${Object.keys(prot).length}</div><div class="lbl">?????? ??????</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num" id="ov-joins-today" style="color:var(--cyan)">...</div><div class="lbl">???? ????? (??????)</div></div>
+                <div class="stat-card" style="background:var(--bg-2)"><div class="num" id="ov-bans" style="color:#f59e0b">...</div><div class="lbl">?????????</div></div>
             </div>
         </div>
-        ${memberSearch}
+
+        <div class="panel-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+                <div>
+                    <h3 style="margin:0">?? ???? ??????? (????)</h3>
+                    <div style="color:var(--muted);font-size:12px;margin-top:6px">???? ??? + ???? ?????? ??? 7 ????</div>
+                </div>
+                <div id="ov-health-pill" style="padding:8px 12px;border-radius:999px;background:rgba(88,101,242,.12);border:1px solid rgba(88,101,242,.25);font-weight:800">Health: ...%</div>
+            </div>
+            <div style="margin-top:14px;display:grid;grid-template-columns:1.4fr 1fr;gap:14px" class="ov-analytics-grid">
+                <div style="background:var(--bg-2);border:1px solid var(--line);border-radius:14px;padding:12px">
+                    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">?????? ???? 7 ????</div>
+                    <div id="ov-bars" style="display:flex;align-items:flex-end;gap:8px;height:160px"></div>
+                    <div id="ov-bars-labels" style="display:flex;gap:8px;margin-top:8px;font-size:10px;color:var(--muted)"></div>
+                </div>
+                <div style="background:var(--bg-2);border:1px solid var(--line);border-radius:14px;padding:12px">
+                    <div style="font-size:12px;color:var(--muted);margin-bottom:10px">?????? ?????</div>
+                    <div class="mini-metrics">
+                        <div class="mini-metric"><span>???? 7 ????</span><b id="ov-joins7">...</b></div>
+                        <div class="mini-metric"><span>???? ???? (??????)</span><b id="ov-active">...</b></div>
+                        <div class="mini-metric"><span>??????? ????? (7 ????)</span><b id="ov-mod7">...</b></div>
+                        <div class="mini-metric"><span>???? ???????</span><b id="ov-health-text">...</b></div>
+                    </div>
+                    <div style="margin-top:12px;height:10px;background:#1a2030;border-radius:999px;overflow:hidden;border:1px solid var(--line)">
+                        <div id="ov-health-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#5865F2);transition:width .5s ease"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel-card">
+            <h3>?? ??? ?? ???</h3>
+            <div class="search-box">
+                <input id="ov-search" placeholder="???? ??? ?????...">
+            </div>
+            <div class="members-results" id="ov-results"></div>
+        </div>
     `);
 
     $('#ov-search').oninput = debounce(async e => {
         const q = e.target.value.trim();
-        await memberSearch('ov-results', q, 'في السيرفر');
+        await memberSearch('ov-results', q, '?? ?????');
     }, 250);
+
+    loadOverviewAnalytics();
+}
+
+async function loadOverviewAnalytics() {
+    try {
+        const data = await api(`/api/server/${currentGuildId}/analytics`);
+        const a = data.analytics || {};
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        set('ov-joins-today', fmtNum(a.joinsToday || 0));
+        set('ov-bans', fmtNum(a.bansCount || 0));
+        set('ov-joins7', fmtNum(a.joins7 || 0));
+        set('ov-active', fmtNum(a.activeApprox || 0));
+        set('ov-mod7', fmtNum(a.modActions7 || 0));
+        const health = Math.max(0, Math.min(100, Number(a.health || 0)));
+        set('ov-health-pill', `Health: ${health}%`);
+        set('ov-health-text', health >= 75 ? '?????' : health >= 50 ? '???' : '????? ??????');
+        const hb = document.getElementById('ov-health-bar');
+        if (hb) hb.style.width = health + '%';
+
+        const series = Array.isArray(a.series) ? a.series : [];
+        const max = Math.max(1, ...series.map(x => Number(x.joins||0)));
+        const bars = document.getElementById('ov-bars');
+        const labels = document.getElementById('ov-bars-labels');
+        if (bars) bars.innerHTML = series.map(x => {
+            const h = Math.max(6, Math.round((Number(x.joins||0)/max)*140));
+            return `<div title="${String(x.day)}: ${Number(x.joins||0)}" style="flex:1;min-width:0;display:flex;align-items:flex-end"><div style="width:100%;height:${h}px;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,#7c8cff,#5865F2);box-shadow:0 6px 18px rgba(88,101,242,.25)"></div></div>`;
+        }).join('');
+        if (labels) labels.innerHTML = series.map(x => `<div style="flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${String(x.day).slice(5)}</div>`).join('');
+    } catch (e) {
+        ['ov-joins-today','ov-bans','ov-joins7','ov-active','ov-mod7','ov-health-text'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent='?'; });
+        const pill = document.getElementById('ov-health-pill'); if (pill) pill.textContent = 'Health: ?';
+    }
 }
 
 let debounceTimer;

@@ -1330,3 +1330,9 @@ kbd {
 ::-webkit-scrollbar-track { background: var(--bg-2); }
 ::-webkit-scrollbar-thumb { background: var(--red-dark); border-radius: 6px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--red); }
+/* analytics */
+.mini-metrics{display:grid;gap:10px}
+.mini-metric{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:#121826;border:1px solid var(--line);font-size:13px}
+.mini-metric span{color:var(--muted)}
+.mini-metric b{font-size:14px}
+@media (max-width: 900px){ .ov-analytics-grid{grid-template-columns:1fr !important;} }

@@ -2,7 +2,6 @@ const express = require('express');
 const session = require('express-session');
 const crypto = require('crypto');
 const https = require('https');
-const fs = require('fs');
 const path = require('path');
 
 const tickets = require('../tickets.js');
@@ -28,85 +27,6 @@ const PROTECTION_ACTIONS = ['ban', 'kick', 'timeout', 'jail', 'removeroles'];
 const PUNISH_SHORTCUT_COMMANDS = ['ban', 'kick', 'timeout', 'jail'];
 
 const SESSION_COOKIE_NAME = 'dash.sid';
-
-// المهلة قبل ما نعيد جلب سيرفرات المستخدم من ديسكورد
-const OAUTH_GUILDS_TTL = 30 * 60 * 1000;     // 30 دقيقة
-
-// ======================================================
-// شبكة أمان لملف .env
-// بعض الاستضافات ما تحمل dotenv قبل تركيب الداشبورد، فيطلع
-// "تسجيل الدخول مو مفعّل" والعميل موجود فعلاً بالاستضافة.
-// نقرأ الملف ourselves — ونملأ الناقص فقط (ما نكتب فوق أي متغيّر موجود).
-// ======================================================
-const ENV_FALLBACK_KEYS = [
-    'DASHBOARD_CLIENT_ID',
-    'DASHBOARD_CLIENT_SECRET',
-    'CLIENT_ID',
-    'CLIENT_SECRET',
-    'DISCORD_CLIENT_ID',
-    'DISCORD_CLIENT_SECRET',
-    'OAUTH_CLIENT_ID',
-    'OAUTH_CLIENT_SECRET',
-    'DASHBOARD_REDIRECT_URI'
-];
-
-let envFileCache = null;
-
-function envFileValues() {
-    if (envFileCache) return envFileCache;
-
-    envFileCache = {};
-
-    // تقدر توقف قراءة ملف .env بـ DASHBOARD_ENV_FILE=0 (اختبارات / استضافة)
-    if (/^(0|false|no|off)$/i.test(String(process.env.DASHBOARD_ENV_FILE || ''))) return envFileCache;
-
-    try {
-        const envPath = path.join(__dirname, '..', '.env');
-        if (!fs.existsSync(envPath)) return envFileCache;
-
-        const raw = fs.readFileSync(envPath, 'utf8');
-
-        for (const line of raw.split(/\r?\n/)) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) continue;
-
-            const eq = trimmed.indexOf('=');
-            if (eq === -1) continue;
-
-            const key = trimmed.slice(0, eq).trim();
-            if (!ENV_FALLBACK_KEYS.includes(key)) continue;
-
-            let value = trimmed.slice(eq + 1).trim();
-            const quoted =
-                (value.startsWith('"') && value.endsWith('"')) ||
-                (value.startsWith("'") && value.endsWith("'"));
-
-            if (quoted) value = value.slice(1, -1);
-            if (value) envFileCache[key] = value;
-        }
-    } catch {}
-
-    return envFileCache;
-}
-
-// أولوية: متغيّرات العملية (الاستضافة) → ملف .env
-function envValue(...keys) {
-    for (const key of keys) {
-        const value = String(process.env[key] || '').trim();
-        if (value) return value;
-    }
-
-    const fromFile = envFileValues();
-    for (const key of keys) {
-        if (fromFile[key]) return fromFile[key];
-    }
-
-    return '';
-}
-
-function isSnowflake(value) {
-    return /^\d{15,21}$/.test(String(value || '').trim());
-}
 
 const sessions = new Map();                    // token -> { userId, createdAt }
 const serversCache = new Map();                // userId -> { guilds, cachedAt }
@@ -186,86 +106,567 @@ function hasSession(req) {
         return { token: null, userId: String(data.userId), guilds: data.guilds || [] };
     }
 
-            // Send notification only on FIRST login
-        if (!isFirstLogin) return;
+    // 2) كوكي موقّع قديم (جلسات ما قبل express-session) → ننقله للجلسة الجديدة
+    const token = parseCookies(req).dash_session;
+    if (!token) return null;
 
-        const embed = new EmbedBuilder()
-            .setColor(0x57F287)
-            .setTitle('?? ??? ????? ???? ?????????')
-            .setDescription('? ?? ????? ???? ???? ???? ??? ??? Discord.')
-            .addFields(
-                {
-                    name: '?? ??????',
-                    value: `<@${userId}>\n\`${username}\``,
-                    inline: true
-                },
-                {
-                    name: '?? ??????',
-                    value: `\`${userId}\``,
-                    inline: true
-                },
-                {
-                    name: '?? ????? ??????',
-                    value: `\`${ip}\``,
-                    inline: true
-                },
-                {
-                    name: '?? ?????? / ???????',
-                    value: loginDevice,
-                    inline: false
-                },
-                {
-                    name: '?? ??? ???? ??????',
-                    value: `\`${loginCount}\``,
-                    inline: true
-                },
-                {
-                    name: '?? ??? ??????',
-                    value: `<t:${Math.floor(loggedAt.getTime() / 1000)}:F>\n\`${loggedAt.toISOString()}\``,
-                    inline: true
+    const signed = verifyToken(token);
+    if (!signed) return null;
+
+    sessions.set(token, { userId: signed.userId, createdAt: signed.createdAt });
+
+    if (req?.session) {
+        req.session.user = { userId: signed.userId, guilds: [], via: 'migrated' };
+    }
+
+    return { token, userId: signed.userId, guilds: [] };
+}
+
+function parseCookies(req) {
+    const out = {};
+    const header = req.headers.cookie || '';
+    for (const part of header.split(';')) {
+        const i = part.indexOf('=');
+        if (i === -1) continue;
+        out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+    }
+    return out;
+}
+
+// طلب JSON من ديسكورد عبر HTTPS
+// form: true → يرسل البيانات application/x-www-form-urlencoded (المطلوب لنقطة oauth2/token)
+function discordRequest(url, { method = 'GET', body = null, headers = {}, form = false } = {}) {
+    return new Promise((resolve, reject) => {
+        let parsed;
+        try {
+            parsed = new URL(url);
+        } catch {
+            reject(new Error('رابط غير صالح'));
+            return;
+        }
+
+        const isForm = form === true;
+        const payload = body
+            ? Buffer.from(isForm
+                ? Object.entries(body)
+                    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v ?? '')}`)
+                    .join('&')
+                : JSON.stringify(body))
+            : null;
+
+        const request = https.request(
+            {
+                method,
+                hostname: parsed.hostname,
+                path: `${parsed.pathname}${parsed.search}`,
+                headers: {
+                    'Content-Type': isForm
+                        ? 'application/x-www-form-urlencoded'
+                        : 'application/json',
+                    'User-Agent': 'CypherDashboard/1.0',
+                    ...(payload ? { 'Content-Length': payload.length } : {}),
+                    ...headers
                 }
-            )
-        
+            },
+            response => {
+                const chunks = [];
+                response.on('data', chunk => chunks.push(chunk));
+                response.on('end', () => {
+                    const raw = Buffer.concat(chunks).toString('utf8');
+                    let data = null;
+                    try { data = raw ? JSON.parse(raw) : null; } catch {}
+                    if (Number(response.statusCode) >= 400) {
+                        reject(new Error(data?.error_description || data?.error || `Discord ${response.statusCode}`));
+                        return;
+                    }
+                    resolve(data);
+                });
+            }
+        );
 
+        request.setTimeout(10000, () => request.destroy(new Error('انتهت مهلة الاتصال بديسكورد')));
+        request.on('error', reject);
+        if (payload) request.write(payload);
+        request.end();
+    });
+}
+
+function safeLogValue(value, maxLength = 500) {
+    return String(value || '').replace(/[\r\n`]/g, ' ').trim().slice(0, maxLength) || 'غير معروف';
+}
+
+function describeDevice(userAgent) {
+    const value = String(userAgent || '');
+    let browser = 'متصفح غير معروف';
+
+    if (/Edg(?:A|iOS)?\//i.test(value)) browser = 'Microsoft Edge';
+    else if (/OPR\/|Opera\//i.test(value)) browser = 'Opera';
+    else if (/Firefox\/|FxiOS\//i.test(value)) browser = 'Firefox';
+    else if (/SamsungBrowser\//i.test(value)) browser = 'Samsung Internet';
+    else if (/Chrome\/|CriOS\//i.test(value)) browser = 'Google Chrome';
+    else if (/Safari\//i.test(value)) browser = 'Safari';
+
+    let os = 'نظام غير معروف';
+    if (/Windows/i.test(value)) os = 'Windows';
+    else if (/Android/i.test(value)) os = 'Android';
+    else if (/iPhone|iPad|iPod/i.test(value)) os = 'iOS / iPadOS';
+    else if (/Macintosh|Mac OS X/i.test(value)) os = 'macOS';
+    else if (/Linux/i.test(value)) os = 'Linux';
+
+    let type = 'جهاز غير معروف';
+    if (/iPad|Tablet|PlayBook|Silk/i.test(value)) type = 'جهاز لوحي';
+    else if (/Mobile|iPhone|iPod|Android/i.test(value)) type = 'هاتف';
+    else if (/Windows|Macintosh|Mac OS X|Linux/i.test(value)) type = 'حاسوب';
+
+    return `المتصفح: ${browser} • النظام: ${os} • النوع: ${type}`;
+}
+
+// استخراج الآيبي الحقيقي للزائر (مع مراعاء X-Forwarded-For)
+function clientIp(req) {
+    const forwarded = String(req.headers['x-forwarded-for'] || '')
+        .split(',')
+        .map(value => value.trim())
+        .filter(Boolean)[0];
+
+    const raw = forwarded ||
+        String(req.headers['x-real-ip'] || '').trim() ||
+        req.ip ||
+        req.socket?.remoteAddress ||
+        'غير معروف';
+    const clean = String(raw).replace(/^::ffff:/i, '').trim();
+
+    return safeLogValue(clean, 45);
+}
+
+function fallbackAvatarSvg() {
+    return `
+        <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+            <defs>
+                <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stop-color="#8f1d1d"/>
+                    <stop offset="1" stop-color="#2a1010"/>
+                </linearGradient>
+            </defs>
+            <rect width="512" height="512" rx="128" fill="url(#background)"/>
+            <path d="M256 84 406 136v112c0 96-61 157-150 190-89-33-150-94-150-190V136L256 84Z" fill="#2b0f0f" stroke="#ff5252" stroke-width="16"/>
+            <path d="m256 153 28 56 62 9-45 44 11 62-56-30-56 30 11-62-45-44 62-9 28-56Z" fill="#d63d3d"/>
+        </svg>
+    `;
+}
+
+function fetchDiscordImage(url, redirects = 0) {
+    return new Promise((resolve, reject) => {
+        let parsed;
+        try {
+            parsed = new URL(url);
+        } catch {
+            reject(new Error('Invalid avatar URL'));
+            return;
+        }
+
+        if (parsed.protocol !== 'https:') {
+            reject(new Error('Unsupported avatar protocol'));
+            return;
+        }
+
+        if (redirects > 3) {
+            reject(new Error('Too many avatar redirects'));
+            return;
+        }
+
+        const request = https.get(parsed, {
+            headers: {
+                'User-Agent': 'CypherDashboard/1.0',
+                Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif'
+            }
+        }, response => {
+            const status = Number(response.statusCode || 0);
+            const location = response.headers.location;
+
+            if (status >= 300 && status < 400 && location) {
+                response.resume();
+                fetchDiscordImage(new URL(location, parsed).toString(), redirects + 1)
+                    .then(resolve, reject);
+                return;
+            }
+
+            if (status !== 200) {
+                response.resume();
+                reject(new Error(`Avatar request failed with status ${status}`));
+                return;
+            }
+
+            const contentLength = Number(response.headers['content-length'] || 0);
+            if (contentLength > 5 * 1024 * 1024) {
+                response.resume();
+                reject(new Error('Avatar is too large'));
+                return;
+            }
+
+            const chunks = [];
+            let size = 0;
+
+            response.on('data', chunk => {
+                size += chunk.length;
+                if (size <= 5 * 1024 * 1024) {
+                    chunks.push(chunk);
+                } else {
+                    request.destroy(new Error('Avatar is too large'));
+                }
+            });
+            response.on('end', () => {
+                if (size > 5 * 1024 * 1024) return;
+                resolve({
+                    body: Buffer.concat(chunks),
+                    contentType: String(response.headers['content-type'] || 'image/png')
+                });
+            });
+            response.on('error', reject);
+        });
+
+        request.setTimeout(7000, () => request.destroy(new Error('Avatar request timed out')));
+        request.on('error', reject);
+    });
+}
+
+module.exports = function setupDashboard(app, deps) {
+    const {
+        client,
+        GuildSettings,
+        getSettings,
+        ensureProtections,
+        sendLog,
+        jailMember,
+        unjailMember,
+        isServerAdmin,
+        memberHasStaffRole,
+        hasStaffAccess,
+        DashboardUser,
+        DashboardLog,
+        STAFF_ROLE_NAME,
+        OWNER_ID,
+        normalizeText,
+        EmbedBuilder,
+        ActionRowBuilder,
+        ButtonBuilder,
+        ButtonStyle,
+        ChannelType,
+        AttachmentBuilder,
+        PermissionsBitField
+    } = deps;
+
+    // يتحقق من عقوبة "shortcut:<name>": يرجّع الصيغة الموحّدة لو الاختصار
+    // محفوظ وأمره يقدر يعاقب، وإلا يرجّع null (ما نخزّنش إعدادات معطوبة)
+    function resolveShortcutAction(value, settings) {
+        if (typeof value !== 'string' || !value.startsWith('shortcut:')) return null;
+
+        const name = value.slice('shortcut:'.length).trim();
+        if (!name) return null;
+
+        const saved = (settings?.shortcuts || []).find(
+            s => normalizeText(String(s?.name || '')) === normalizeText(name)
+        );
+
+        if (!saved?.command) return null;
+        if (!PUNISH_SHORTCUT_COMMANDS.includes(saved.command)) return null;
+
+        return `shortcut:${name}`;
+    }
+
+    app.set('trust proxy', 1);
+
+    const publicDir = path.join(__dirname, 'public');
+    let botAvatarCache = null;
+
+    // ======================================================
+    // الجلسات: express-session (الجلسة الأساسية) + كوكي موقّع (توافق مع الجلسات القديمة)
+    // ======================================================
+    app.use(
+        session({
+            name: SESSION_COOKIE_NAME,
+            secret: sessionSecret(),
+            resave: false,
+            saveUninitialized: false,
+            rolling: true,
+            cookie: {
+                httpOnly: true,
+                sameSite: 'lax',
+                secure: false,          // يتفعل تلقائياً عبر req.secure في الكوكي الموقّع
+                maxAge: SESSION_TTL
+            }
+        })
+    );
+
+    // ======================================================
+    // HELPERS
+    // ======================================================
+
+    function sendFallbackAvatar(res) {
+        res.set({
+            'Cache-Control': 'public, max-age=300',
+            'Content-Type': 'image/svg+xml; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff'
+        });
+        res.status(200).send(fallbackAvatarSvg());
+    }
+
+    function botSnapshot() {
+        const guilds = [...client.guilds.cache.values()];
+        const user = client.user || null;
+        const ready = Boolean(user && (typeof client.isReady === 'function' ? client.isReady() : true));
+        const readyTimestamp = Number(client.readyTimestamp || 0);
+        const uptime = Number(client.uptime || (readyTimestamp ? Date.now() - readyTimestamp : 0));
+        const members = guilds.reduce((total, guild) => total + Number(guild.memberCount || 0), 0);
+
+        return {
+            ready,
+            status: ready ? 'online' : 'connecting',
+            username: user?.username || process.env.BOT_NAME || 'Cypher Security',
+            tag: user?.tag || process.env.BOT_NAME || 'Cypher Security',
+            avatar: '/api/bot/avatar',
+            avatarVersion: user ? `${user.id}:${user.avatar || 'default'}` : null,
+            id: user?.id || null,
+            uptimeMs: ready ? Math.max(0, uptime) : 0,
+            readyAt: readyTimestamp ? new Date(readyTimestamp).toISOString() : null,
+            ping: Number.isFinite(client.ws?.ping) ? Math.max(0, Math.round(client.ws.ping)) : null,
+            servers: guilds.length,
+            members,
+            gateway: client.ws?.status || null,
+            inviteUrl: user
+                ? `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(user.id)}&permissions=8&scope=bot%20applications.commands`
+                : null
+        };
+    }
+
+    // نكتشف الرابط العام من أول طلب — لازم قبل أي route عشان يلتقط كل شي
+    app.use((req, res, next) => {
+        try {
+            const host = String(req.get('host') || '').trim();
+
+            if (host) {
+                const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+                const detected = `${proto}://${host}`.replace(/\/+$/, '');
+
+                if (typeof deps.setRuntimeDashboardUrl === 'function') {
+                    deps.setRuntimeDashboardUrl(detected);
+                }
+
+                const configured = String(process.env.DASHBOARD_REDIRECT_URI || '').trim();
+
+                if (!configured || /localhost|127\.0\.0\.1/i.test(configured)) {
+                    process.env.DASHBOARD_REDIRECT_URI = `${detected}/api/auth/callback`;
+                }
+            }
+        } catch (e) {
+            console.error('dashboard url detect error:', e.message);
+        }
+
+        next();
+    });
+
+    app.use('/assets', express.static(publicDir, {
+        etag: true,
+        lastModified: true,
+        maxAge: 0,
+        setHeaders: res => {
+            // ما نعتمد على الكاش أبداً — app.js يتغير بكثرة والأخطاء تصعب
+            res.setHeader('Cache-Control', 'no-store, must-revalidate');
+        }
+    }));
+
+    // ======================================================
+    // HELPERS
+    // ======================================================
+
+    async function getUserGuildMember(guild, userId) {
+        try {
+            let member = guild.members.cache.get(userId);
+            if (!member) {
+                member = await guild.members.fetch({ user: userId, cache: true, force: false });
+            }
+            return member || null;
+        } catch {
+            return null;
+        }
+    }
+
+    // إحصائيات الواجهة الرئيسية:
+    // كم سيرفر داخله المستخدم، كم عضو في كل السيرفرات، وكم واحد أونلاين
+    // ملاحظة: البوت ما عليه intent Presence، فالعدد الأونلاين يجيب من
+    // أرقام ديسكورد التقريبية في /users/@me/guilds
+    function dashboardStats(sessionGuilds = [], liveGuilds = []) {
+        const all = [...client.guilds.cache.values()];
+
+        // 1) الأعضاء من كاش البوت (السيرفرات اللي البوت داخلها)
+        let botMembers = 0;
+        for (const g of all) botMembers += Number(g.memberCount || 0);
+
+        // 2) من قائمة OAuth (كل سيرفرات المستخدم)
+        const members = sessionGuilds.reduce((sum, g) => sum + Number(g.approximate_member_count || 0), 0);
+        const online = sessionGuilds.reduce((sum, g) => sum + Number(g.approximate_presence_count || 0), 0);
+        const hasCounts = sessionGuilds.some(g => Number.isFinite(g.approximate_member_count));
+
+        // 3) احتياطي: لو ديسكورد ما أرسل الأعداد التقريبية نستخدم كاش البوت
+        const fallbackMembers = liveGuilds.reduce((sum, g) => sum + Number(g.memberCount || 0), 0);
+        let onlineMembers = 0;
+        for (const g of all) {
+            for (const m of g.members.cache.values()) {
+                if (m.user?.bot) continue;
+                if (m.presence?.status && m.presence.status !== 'offline') onlineMembers++;
+            }
+        }
+
+        return {
+            guilds: sessionGuilds.length,
+            members: hasCounts ? members : fallbackMembers,
+            online: hasCounts ? online : onlineMembers,
+            adminGuilds: sessionGuilds.length,
+            managedGuilds: liveGuilds.length,
+            botGuilds: all.length,
+            botMembers,
+            countsFromDiscord: hasCounts
+        };
+    }
+
+    // هل صاحب الحساب مفعّل بالداشبورد؟ (لو المالك ألغاه بـ /dashboard revoke)
+    async function isDashboardRevoked(userId) {
+        const key = String(userId);
+        const cached = accessCache.get(key);
+        if (cached && Date.now() - cached.at < ACCESS_CACHE_TTL) return cached.revoked;
+
+        const row = await DashboardUser.findOne({ userId: key })
+            .select('authorized')
+            .lean()
+            .catch(() => null);
+
+        const revoked = row?.authorized === false;
+        accessCache.set(key, { revoked, at: Date.now() });
+
+        return revoked;
+    }
+
+    // هل المستخدم يقدر يشوف/يدير هذا السيرفر؟
+    async function canManage(userId, guild) {
+        if (await isDashboardRevoked(userId)) return false;
+
+        const member = await getUserGuildMember(guild, userId);
+        if (!member) return false;
+
+        return isServerAdmin(member, guild) || memberHasStaffRole(member, guild);
+    }
+
+    // 🔒 الوايت ليست: راعي البوت (OWNER_IDS) أو راعي السيرفر فقط
+    function isWhitelistManager(userId, guild) {
+        if (!userId) return false;
+        if (ownerRecipients().includes(String(userId))) return true;
+        return Boolean(guild?.ownerId) && String(guild.ownerId) === String(userId);
+    }
+
+    // جلب السيرفرات المجوّزة للمستخدم، وحفظها في قاعدة البيانات (كاش دائم)
+    async function fetchAccessibleServers(userId) {
+        const guilds = [];
+        for (const guild of client.guilds.cache.values()) {
+            const ok = await canManage(userId, guild);
+            if (!ok) continue;
+
+            guilds.push({
+                id: guild.id,
+                name: guild.name,
+                icon: guild.iconURL({ size: 256 }),
+                banner: guild.bannerURL({ size: 256 }),
+                memberCount: guild.memberCount,
+                ownerId: guild.ownerId,
+                verified: guild.verified,
+                boostTier: guild.premiumTier,
+                boostCount: guild.premiumSubscriptionCount,
+                createdAt: guild.createdTimestamp
+            });
+        }
+
+        serversCache.set(userId, { guilds, cachedAt: Date.now() });
+
+        try {
+            await DashboardUser.updateOne(
+                { userId },
+                { $set: { guilds, updatedAt: new Date() } },
+                { upsert: true }
+            );
+        } catch (error) {
+            if (error?.code === 11000) {
+                await DashboardUser.updateOne(
+                    { userId },
+                    { $set: { guilds, updatedAt: new Date() } }
+                ).catch(() => {});
+            }
+        }
+
+        return guilds;
+    }
+
+    // تحديث في الخلفية حتى لا ينتظر المستخدم عندما يكون الكاش جاهزاً
+    async function refreshServersInBackground(userId) {
+        try {
+            await fetchAccessibleServers(userId);
+        } catch {}
+    }
+
+    // لائحة السيرفرات المسموح للمستخدم إدارتها:
+    // 1) إذا كان بالذاكرة (30 دقيقة) -> فوراً
+    // 2) إلا إذا لُفيت له من قبل (قاعدة البيانات) -> فوراً + تحديث بالخلفية
+    // 3) غير ذلك -> يجلب ويفحص ويحفظ أول مرة
+    async function filterCachedServers(userId, entries) {
+        const allowed = [];
+        for (const entry of entries) {
+            const guild = client.guilds.cache.get(entry.id);
+            if (guild && await canManage(userId, guild)) allowed.push(entry);
+        }
+        return allowed;
+    }
+
+    async function accessibleServers(userId, forceRefresh = false) {
+        const cached = serversCache.get(userId);
+        if (!forceRefresh && cached && cached.guilds.length && Date.now() - cached.cachedAt < SERVERS_CACHE_TTL) {
+            const guilds = await filterCachedServers(userId, cached.guilds);
+            if (guilds.length !== cached.guilds.length) {
+                serversCache.set(userId, { guilds, cachedAt: Date.now() });
+            }
+            return guilds;
+        }
+
+        return fetchAccessibleServers(userId);
+    }
+
+    // مالك الداشبورد: OWNER_IDS (مفصولة بفاصلة) أو OWNER_ID
+    function ownerRecipients() {
+        const list = String(process.env.OWNER_IDS || OWNER_ID)
+            .split(',')
+            .map(id => id.trim())
+            .filter(id => /^\d{15,21}$/.test(id));
+
+        return [...new Set(list.length ? list : [OWNER_ID])];
+    }
+
+    // إبلاغ المالك (أو راعي البوت) بأي دخول للداشبورد: اليوزر + الآيدي + الآيبي الحقيقي + الجهاز
     async function notifyDashboardLogin(req, userId, user) {
         const loggedAt = new Date();
         const loginDevice = safeLogValue(describeDevice(req.get('user-agent')), 500);
         const ip = clientIp(req);
+
+        // ديسكورد يرجّع global_name و username بدون تاق
         const displayName = user?.global_name && user.global_name !== user.username
             ? `${user.username} (${user.global_name})`
             : (user?.username || user?.tag || userId);
         const username = safeLogValue(displayName, 100);
-        const discordTag = safeLogValue(user?.username ? `@${user.username}` : (user?.tag || userId), 100);
+
+        // 1) تسجيل الدخول في قاعدة البيانات (العدد + الجهاز)
 
         const previous = await DashboardUser.findOne({ userId: String(userId) })
             .select('loginCount firstLoginAt')
             .lean()
             .catch(() => null);
 
-        const isFirstLogin = !previous?.firstLoginAt;
         const loginCount = (Number(previous?.loginCount) || 0) + 1;
-
-        if (!isFirstLogin) {
-            const embed = new EmbedBuilder()
-                .setColor(0xED4245)
-                .setTitle('?? ?????? ???? ???? ????????? (?????)')
-                .setDescription('??? ???? ???? ???? ??? ????? (?????? ????? ??? ????? ???).')
-                .addFields(
-                    { name: '?? ??????', value: `<@${userId}>\n${discordTag}\n\`${userId}\``, inline: false },
-                    { name: '?? IP', value: `\`${ip}\``, inline: true },
-                    { name: '??? ?????? / ?? ??? ???', value: loginDevice || '??? ?????', inline: false },
-                    { name: '?? ?????', value: `<t:${Math.floor(loggedAt.getTime() / 1000)}:F>`, inline: true }
-                )
-                .setTimestamp(loggedAt);
-            for (const ownerId of ownerRecipients()) {
-                try {
-                    const owner = await client.users.fetch(ownerId).catch(() => null);
-                    if (!owner) continue;
-                    await owner.send({ embeds: [embed] }).catch(() => {});
-                } catch {}
-            }
-            return { blocked: true, reason: '?? ????? ?????? ??????. ?????? ????? ??? ????? ???.' };
-        }
+        const isFirstLogin = !previous?.firstLoginAt;
 
         await DashboardUser.updateOne(
             { userId: String(userId) },
@@ -287,30 +688,62 @@ function hasSession(req) {
             { upsert: true }
         ).catch(() => {});
 
+        // 2) رسالة خاصة لكل مالك / راعٍ
         const embed = new EmbedBuilder()
-            .setColor(0x57F287)
-            .setTitle('?? ????? ???? ???? ?????????')
-            .setDescription('?? ????? ???? ???? ????????? (???/???? ???? ?????).')
+            .setColor(isFirstLogin ? 0x57F287 : 0x5865F2)
+            .setTitle(isFirstLogin ? '🆕 أول دخول للداشبورد' : '🔐 تسجيل دخول للداشبورد')
+            .setDescription(
+                isFirstLogin
+                    ? '✅ حساب جديد دخل الداشبورد لأول مرة.'
+                    : '✅ تم تسجيل الدخول بنجاح عبر حساب Discord.'
+            )
             .addFields(
-                { name: '?? ??????', value: `<@${userId}>\n${discordTag}\n\`${userId}\``, inline: false },
-                { name: '?? IP', value: `\`${ip}\``, inline: true },
-                { name: '??? ?????? / ?? ??? ???', value: loginDevice || '??? ?????', inline: false },
-                { name: '?? ?????', value: `<t:${Math.floor(loggedAt.getTime() / 1000)}:F>`, inline: true }
+                {
+                    name: '👤 اليوزر',
+                    value: `<@${userId}>\n\`${username}\``,
+                    inline: true
+                },
+                {
+                    name: '🆔 الآيدي',
+                    value: `\`${userId}\``,
+                    inline: true
+                },
+                {
+                    name: '🌐 الآيبي الحقيقي',
+                    value: `\`${ip}\``,
+                    inline: true
+                },
+                {
+                    name: '📱 الجهاز / المتصفح',
+                    value: loginDevice,
+                    inline: false
+                },
+                {
+                    name: '🔢 عدد مرات الدخول',
+                    value: `\`${loginCount}\`${previous?.firstLoginAt ? `\nأول دخول: <t:${Math.floor(new Date(previous.firstLoginAt).getTime() / 1000)}:f>` : ''}`,
+                    inline: true
+                },
+                {
+                    name: '🕒 وقت الدخول',
+                    value: `<t:${Math.floor(loggedAt.getTime() / 1000)}:F>\n\`${loggedAt.toISOString()}\``,
+                    inline: true
+                }
             )
             .setTimestamp(loggedAt);
 
         for (const ownerId of ownerRecipients()) {
             try {
-                const owner = await client.users.fetch(ownerId).catch(() => null);
+                const owner = await client.users.fetch(ownerId);
                 if (!owner) continue;
-                await owner.send({ embeds: [embed] }).catch(() => {});
-            } catch {}
+                await owner.send({ embeds: [embed] });
+            } catch (error) {
+                console.warn(`[DASHBOARD] ما قدرت أرسل تنبيه الدخول لـ ${ownerId}: ${error.message}`);
+            }
         }
-
-        return { blocked: false };
     }
 
-async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
+    // إبلاغ المالك (أو راعي البوت) بأي محاولة دخول فاشلة أو غير مصرّح بها
+    async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
         const attemptAt = new Date();
 
         const embed = new EmbedBuilder()
@@ -457,92 +890,27 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
     // الدخول: تسجيل دخول بحساب Discord مباشرة (بدون آيدي ولا كود)
     // ======================================================
 
-    // ======================================================
-    // إعدادات OAuth — نبحث في كل الأسماء المتوقعة + ملف .env
-    // ======================================================
-
     function oauthClientId() {
-        const configured = envValue(
-            'DASHBOARD_CLIENT_ID',
-            'CLIENT_ID',
-            'DISCORD_CLIENT_ID',
-            'OAUTH_CLIENT_ID'
-        );
-        if (isSnowflake(configured)) return configured;
-
-        // ✅ آيدي تطبيق OAuth = آيدي البوت نفسه.
-        // فلو CLIENT_ID مو موجود بالاستضافة نكمّل بدون ما نوقف تسجيل الدخول.
-        const botId = String(client?.user?.id || '');
-        if (isSnowflake(botId)) return botId;
-
-        return '';
-    }
-
-    // من وين جا الـ client id؟ (للتشخيص فقط)
-    function oauthClientIdSource() {
-        const fromProcess = [
-            'DASHBOARD_CLIENT_ID', 'CLIENT_ID', 'DISCORD_CLIENT_ID', 'OAUTH_CLIENT_ID'
-        ].some(key => isSnowflake(process.env[key]));
-
-        if (fromProcess) return 'env';
-        if (isSnowflake(envFileValues().DASHBOARD_CLIENT_ID || envFileValues().CLIENT_ID)) return '.env';
-        if (isSnowflake(client?.user?.id)) return 'bot';
-        return 'none';
+        return String(process.env.DASHBOARD_CLIENT_ID || process.env.CLIENT_ID || '');
     }
 
     function oauthClientSecret() {
-        return envValue(
-            'DASHBOARD_CLIENT_SECRET',
-            'CLIENT_SECRET',
-            'DISCORD_CLIENT_SECRET',
-            'OAUTH_CLIENT_SECRET',
-            'DASHBOARD_SECRET'
+        return String(
+            process.env.DASHBOARD_CLIENT_SECRET ||
+            process.env.CLIENT_SECRET ||
+            process.env.DISCORD_CLIENT_SECRET ||
+            ''
         );
     }
 
-    let announcedCallback = '';
-
     function oauthRedirectUri(req) {
-        const configured = envValue('DASHBOARD_REDIRECT_URI');
-        const detected = `${req.protocol}://${req.get('host')}/api/auth/callback`;
-
-        // رابط مكتوب على localhost ما ينفع على استضافة عامة — نتجاهله ونكتشفه من الطلب
-        const finalUri = configured && !/localhost|127\.0\.0\.1/i.test(configured) ? configured : detected;
-
-        // أول مرة نعرف رابطنا العام = نطبعه في اللوق عشان ينسخه صاحب البوت ويسجّله في ديسكورد
-        if (finalUri !== announcedCallback) {
-            announcedCallback = finalUri;
-            console.log('🔗 سجّل هذا الرابط في Discord > OAuth2 > Redirects:');
-            console.log('   ' + finalUri);
-            console.log('   ورابط الداشبورد اللي يفتحه المستخدم: ' + finalUri.replace(/\/api\/auth\/callback$/, ''));
-        }
-
-        return finalUri;
+        const configured = String(process.env.DASHBOARD_REDIRECT_URI || '').trim();
+        if (configured) return configured;
+        return `${req.protocol}://${req.get('host')}/api/auth/callback`;
     }
 
     function oauthReady() {
         return Boolean(oauthClientId() && oauthClientSecret());
-    }
-
-    // وش الناقص بالضبط؟ (الواجهة تعرضه للمستخدم بدل رسالة عامة)
-    function oauthMissing() {
-        const missing = [];
-        if (!oauthClientId()) missing.push('CLIENT_ID');
-        if (!oauthClientSecret()) missing.push('CLIENT_SECRET');
-        return missing;
-    }
-
-    function oauthHint() {
-        const missing = oauthMissing();
-        if (!missing.length) return '';
-
-        if (missing.includes('CLIENT_SECRET')) {
-            return 'ناقص المتغيّر CLIENT_SECRET — انسخه من Discord Developer Portal > OAuth2 > General > Client Secret، '
-                + 'وحطه في متغيّرات الاستضافة (أو ملف .env) مع CLIENT_ID، ثم أعد تشغيل البوت.';
-        }
-
-        return 'ناقص المتغيّر CLIENT_ID (وهو آيدي التطبيق من Discord Developer Portal > OAuth2 > General)، '
-            + 'أو تأكد أن البوت قدر يسجّل دخول بديسكورد، ثم أعد تشغيله.';
     }
 
     function sessionCookie(req, token, maxAgeSeconds) {
@@ -560,7 +928,7 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
         if (!oauthReady()) {
             return authErrorRedirect(
                 res,
-                oauthHint() || 'تسجيل الدخول غير مُفعّل: أضف CLIENT_ID و CLIENT_SECRET ثم أعد تشغيل البوت.'
+                'تسجيل الدخول غير مُفعّل: أضف CLIENT_SECRET في ملف .env ثم أعد تشغيل البوت.'
             );
         }
 
@@ -660,9 +1028,6 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
             globalName: account.global_name || null,
             avatar: account.avatar || null,
             accessToken: oauth.access_token,
-            // نحفظه عشان نقدر نجدد التوكن بعد ما ينتهي — بدونه تفقد
-            // قائمة "السيرفرات اللي البوت مو داخلها" بعد كم يوم
-            refreshToken: oauth.refresh_token || null,
             tokenType: oauth.token_type || 'Bearer',
             scopes: oauth.scope || OAUTH_SCOPES,
             guilds: oauthGuilds,
@@ -674,12 +1039,7 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
         const token = signToken({ userId, at: Date.now() });
         sessions.set(token, { userId, createdAt: Date.now() });
 
-        const loginState = await notifyDashboardLogin(req, userId, account).catch(() => ({ blocked: false }));
-        if (loginState && loginState.blocked) {
-            if (req?.session) req.session.destroy(() => {});
-            res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
-            return authErrorRedirect(res, loginState.reason || '?? ????? ?????? ??????. ?????? ????? ??? ????? ???.');
-        }
+        notifyDashboardLogin(req, userId, account).catch(() => {});
 
         // جهّز السيرفرات لحساب المستخدم أول ما يدخل (بدون ما يستنى)
         refreshServersInBackground(userId);
@@ -688,22 +1048,14 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
         return res.redirect('/#home');
     });
 
-    // هل تسجيل الدخول جاهز؟ + تشخيص كامل (الواجهة تعرضه للزائر)
+    // هل تسجيل الدخول جاهز؟
     app.get('/api/auth/status', (req, res) => {
         res.set('Cache-Control', 'no-store');
-
-        const ready = oauthReady();
-
         res.json({
             ok: true,
-            ready,
+            ready: oauthReady(),
             quick: false,
             clientId: oauthClientId() || null,
-            clientIdSource: oauthClientIdSource(),
-            hasSecret: Boolean(oauthClientSecret()),
-            redirectUri: oauthRedirectUri(req),
-            missing: ready ? [] : oauthMissing(),
-            hint: oauthHint(),
             loggedIn: Boolean(hasSession(req))
         });
     });
@@ -752,12 +1104,32 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
         // سيرفرات البوت الحقيقية (المصدر الأساسي للصلاحيات)
         const live = await accessibleServers(s.userId, req.query.refresh === '1');
 
-        // سيرفرات المستخدم من ديسكورد (متجددة كل 30 دقيقة) — تشمل اللي البوت مو داخلها
-        const oauthGuilds = await sessionOAuthGuilds(req, req.query.refresh === '1');
-
-        // القائمة الموحّدة: داخلها البوت + اللي مو داخلها، مع علامة botInside
-        const guilds = mergeUserServers(live, oauthGuilds);
-        const adminIds = oauthGuilds.map(g => String(g.id));
+        // الدمج: نترك حقول البوت (الاسم/الأيقونة/الإحصائيات) مع بيانات الجلسة
+        const byId = new Map(data?.guilds?.map(g => [g.id, g]) || []);
+        const guilds = live
+            .map(g => {
+                const extra = byId.get(g.id) || null;
+                return { ...g, ...(extra ? { owner: extra.owner, hasAdministrator: extra.hasAdministrator } : {}) };
+            })
+            .concat(
+                // سيرفرات عنده Administrator من OAuth ما هي في كاش البوت بعد
+                (data?.guilds || [])
+                    .filter(g => !live.some(l => l.id === g.id))
+                    .map(g => ({
+                        id: g.id,
+                        name: g.name,
+                        icon: g.icon,
+                        memberCount: null,
+                        ownerId: null,
+                        verified: false,
+                        boostTier: 0,
+                        boostCount: 0,
+                        createdAt: null,
+                        owner: g.owner,
+                        hasAdministrator: g.hasAdministrator,
+                        notInBot: true
+                    }))
+            );
 
         if (req?.session && data) {
             data.guildsLive = guilds;
@@ -775,17 +1147,14 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
                 loggedInAt: data?.loggedInAt || null
             },
             guilds,
-            adminGuilds: adminIds,
-            stats: dashboardStats(oauthGuilds, live),
+            adminGuilds: (data?.guilds || []).map(g => g.id),
+            stats: dashboardStats(data?.guilds || [], live),
             bot: botSnapshot(),
             counts: {
                 guilds: guilds.length,
-                adminGuilds: adminIds.length,
-                botInside: guilds.filter(g => g.botInside).length,
-                botOutside: guilds.filter(g => !g.botInside).length
+                adminGuilds: (data?.guilds || []).length
             },
-            isOwner: isBotOwner(s.userId),
-            canManageProtections: true,
+            isOwner: ownerRecipients().includes(s.userId),
             staffRoleName: STAFF_ROLE_NAME
         });
     });
@@ -818,8 +1187,7 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
     });
 
     // ======================================================
-    // سيرفرات المستخدم: اللي البوت داخلها + اللي مو داخلها
-    // (كل واحد يرى سيرفراته فقط)
+    // السيرفرات (خصوصية: كل واحد يرى سيرفراته فقط)
     // ======================================================
 
     app.get('/api/servers', async (req, res) => {
@@ -827,17 +1195,13 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
         if (!me) return;
 
         const force = req.query.refresh === '1';
-        const live = await accessibleServers(me.userId, force);
-        const oauthGuilds = await sessionOAuthGuilds(req, force);
-        const guilds = mergeUserServers(live, oauthGuilds);
+        const guilds = await accessibleServers(me.userId, force);
 
         res.json({
             ok: true,
             guilds,
-            adminGuilds: oauthGuilds.map(g => String(g.id)),
             cached: !force,
-            staffRoleName: STAFF_ROLE_NAME,
-            canManageProtections: true
+            staffRoleName: STAFF_ROLE_NAME
         });
     });
 
@@ -895,10 +1259,7 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
             settings: jsonSettings(settings),
             staffRoleName: STAFF_ROLE_NAME,
             // 🔒 الوايت ليست: راعي البوت أو راعي السيرفر فقط
-            canManageWhitelist: isWhitelistManager(hasSession(req)?.userId, guild),
-            // 🔓 إعدادات الحماية: أي إدمن يعدّل سيرفره
-            canManageProtections: true,
-            botInside: true
+            canManageWhitelist: isWhitelistManager(hasSession(req)?.userId, guild)
         });
         } catch (error) {
             console.error('Dashboard server load error:', error);
@@ -999,7 +1360,6 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
     });
 
     // تعيين / تعطيل اختصار محمي: { mode: auto|assign|create|off, code, channelId }
-    // 🔓 أي إدمن يعدّل حماية اختصار سيرفره (requireGuild فوق يضمن إنه يقدر يديره)
     app.post('/api/server/:guildId/invites', express.json(), async (req, res) => {
         try {
             const ctx = await requireGuild(req, res, hasSession(req)?.userId);
@@ -1157,35 +1517,22 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
 
     // ======================================================
     // تحديث الإعدادات
-    // 🔒 قسم "protections" (إعدادات الحماية) = راعي البوت فقط
-    //    أي إدمن ثاني يقدر يدخل ويشوف، بس ما يقدر يعدّل حدود أو عقوبات الحماية.
     // ======================================================
-
-    // 🔓 أي إدمن يعدّل إعدادات حماية سيرفره — القفل القديم (راعي البوت فقط) شُال
-    const OWNER_ONLY_SECTIONS = new Set();
 
     app.post('/api/server/:guildId/settings', express.json(), async (req, res) => {
         const ctx = await requireGuild(req, res, hasSession(req)?.userId);
         if (!ctx) return;
         const { guild } = ctx;
 
+        const settings = await getSettings(guild.id);
+        ensureProtections(settings);
+
         const section = req.body?.section;
+        const data = req.body?.data || {};
 
         if (!section) {
             return res.status(400).json({ ok: false, error: 'القسم مطلوب.' });
         }
-
-        if (OWNER_ONLY_SECTIONS.has(section) && !isBotOwner(ctx.s.userId)) {
-            return res.status(403).json({
-                ok: false,
-                error: '🔒 إعدادات الحماية للمالك (راعي البوت) فقط — تقدر تشوفها بس ما تقدر تعدّلها.'
-            });
-        }
-
-        const settings = await getSettings(guild.id);
-        ensureProtections(settings);
-
-        const data = req.body?.data || {};
 
         try {
             if (section === 'welcome') {
@@ -1621,44 +1968,6 @@ async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
         res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
         res.redirect('/');
     });
-
-    // ======================================================
-    // تشخيص تسجيل الدخول — نطبعه بالكونسول مرة واحدة عشان
-    // لو نسي CLIENT_SECRET بالمشكلة تطلع واضحة بال logarز
-    // ======================================================
-    let authReportDone = false;
-
-    function reportAuthConfig() {
-        if (authReportDone) return;
-        if (oauthReady()) {
-            authReportDone = true;
-            console.log(
-                '🔐 [DASHBOARD] تسجيل الدخول جاهز — CLIENT_ID: ' +
-                oauthClientId() + ' (المصدر: ' + oauthClientIdSource() + ')'
-            );
-            return;
-        }
-
-        // البوت ممكن ما يكون دخل ديسكورد بعد → ننتظر ونعاود الفحص
-        if (client?.user?.id || client?.isReady?.()) {
-            authReportDone = true;
-            console.warn(
-                '\n==============================================\n' +
-                '  ⚠️  تسجيل دخول الداشبورد مو مفعّل\n' +
-                '==============================================\n' +
-                '  الناقص: ' + (oauthMissing().join(' + ') || '؟') + '\n' +
-                '  ' + oauthHint() + '\n'
-            );
-        }
-    }
-
-    reportAuthConfig();
-    setTimeout(reportAuthConfig, 5000).unref?.();
-    setTimeout(reportAuthConfig, 20000).unref?.();
-
-    // نرجّع بعض الدوال الداخلية — index.js ما يحتاجها،
-    // بس تختلف الـ tests تقدر تفحصها لحالها.
-    return { oauthReady, oauthMissing, oauthHint, isBotOwner, botInside, mergeUserServers };
 };
 
 function searchGuildMembers(guild, query) {
