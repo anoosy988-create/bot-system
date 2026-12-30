@@ -110,6 +110,19 @@ let RUNTIME_DASHBOARD_URL = '';
 
 const DASHBOARD_URL = String(process.env.DASHBOARD_URL || '').replace(/\/+$/, '');
 
+function isLocalHostUrl(value) {
+    return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(String(value || '').trim());
+}
+
+{
+    const initial = !isLocalHostUrl(DASHBOARD_URL) ? DASHBOARD_URL
+        : String(process.env.DASHBOARD_REDIRECT_URI || '')
+            .replace(/\/api\/auth\/callback\/?$/i, '')
+            .replace(/\/+$/, '');
+
+    if (initial && !isLocalHostUrl(initial)) RUNTIME_DASHBOARD_URL = initial;
+}
+
 function setRuntimeDashboardUrl(url) {
     RUNTIME_DASHBOARD_URL = String(url || '').replace(/\/+$/, '');
 }
@@ -185,12 +198,10 @@ if (process.argv.includes('--check-env')) {
     process.exit(0);
 }
 
-// فحص مبكر — نطبع التشخيص المفصّل بدال رسالة عامة (هذا يشتغل قبل كل شي)
+// فحص مبكر — نطبع التشخيص المفصّل بدال رسالة عامة، بدون ما نوقف الداشبورد
 if (!TOKEN) {
-    console.error('❌ ما لقيت توكن البوت (DISCORD_TOKEN). التفاصيل:\n');
+    console.error('⚠️  ما لقيت توكن البوت (DISCORD_TOKEN) — الداشبورد راح يشتغل، لكن البوت ما راح يتصل بديسكورد. التفاصيل:\n');
     printEnvDiagnostic();
-
-    process.exit(1);
 }
 
 
@@ -4489,7 +4500,7 @@ function dashboardBaseUrl() {
     const configured = String(DASHBOARD_URL || '').replace(/\/+$/, '');
 
     // لو المحطوط localhost (أو فاضي) — نتجاهله ونستخدم اللي اكتشفه من الطلب
-    if (!configured || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(configured)) {
+    if (!configured || isLocalHostUrl(configured)) {
         return String(RUNTIME_DASHBOARD_URL || '').replace(/\/+$/, '');
     }
 
@@ -4513,8 +4524,8 @@ async function handleDashboardCommand(interaction) {
         if (!link) {
             return interaction.reply({
                 content:
-                    '⚠️ رابط الداشبورد غير مضبوط على البوت.\n' +
-                    'أضف `DASHBOARD_URL=https://دومينك` في ملف `.env` ثم أعد تشغيل البوت.',
+                    '⚠️ ما قدرت أحدد رابط الداشبورد بعد.\n' +
+                    'افتح رابط استضافتك العام مرة واحدة (أو أضف `DASHBOARD_URL=https://رابطك` في `.env`) ثم جرّب مرة ثانية.',
                 ephemeral: true
             });
         }
@@ -4591,8 +4602,8 @@ async function handleDashboardCommand(interaction) {
         if (!link) {
             return interaction.reply({
                 content:
-                    '⚠️ رابط الداشبورد غير مضبوط على البوت.\n' +
-                    'أضف `DASHBOARD_URL=https://دومينك` في ملف `.env` ثم أعد تشغيل البوت.',
+                    '⚠️ ما قدرت أحدد رابط الداشبورد بعد.\n' +
+                    'افتح رابط استضافتك العام مرة واحدة (أو أضف `DASHBOARD_URL=https://رابطك` في `.env`) ثم جرّب مرة ثانية.',
                 ephemeral: true
             });
         }
@@ -10445,6 +10456,17 @@ mountDashboard(app, {
     setRuntimeDashboardUrl
 });
 
+{
+    const initialDashboardUrl = dashboardBaseUrl();
+
+    if (initialDashboardUrl) {
+        console.log('🔗 رابط الداشبورد: ' + initialDashboardUrl);
+        console.log('🔗 سجّل في Discord > OAuth2 > Redirects: ' + initialDashboardUrl + '/api/auth/callback');
+    } else {
+        console.log('🔗 رابط الداشبورد: سيُكتشف ويُرسل عند أول طلب يصل للسيرفر');
+    }
+}
+
 // ======================================================
 // PRE-FLIGHT — افحص المتغيرات قبل ما تحاول تسجّل دخول
 // ======================================================
@@ -10464,12 +10486,12 @@ if (!TOKEN) {
         console.error('  وتحذير: MONGO_URI برضو ناقص — بدونه البوت ما راح يسجّل أي إعدادات.\n');
     }
 
-    console.error('  ملاحظة: .env ما يرفع مع git — انسخه يدوياً لكل استضافة.\n');
-    process.exit(1);
+    console.error('  ملاحظة: .env ما يرفع مع git — انسخه يدوياً لكل استضافة.');
+    console.error('  ⚠️  الداشبورد بيبقى شغال — أضف DISCORD_TOKEN ثم أعد التشغيل.\n');
 }
 
-if (!looksLikeDiscordToken(TOKEN)) {
-    // ❌ ما نرسل توكن فاشل لـ Discord — نطبع التشخيص ونوقف (أوضح بكثير من "TokenInvalid")
+if (TOKEN && !looksLikeDiscordToken(TOKEN)) {
+    // ❌ ما نرسل توكن فاشل لـ Discord، وبنبقي الداشبورد شغال بدال ما نوقف البوت كله
     console.error(
         '\n==============================================\n' +
         '  ❌ التوكن الموجود مو توكن ديسكورد!\n' +
@@ -10485,8 +10507,7 @@ if (!looksLikeDiscordToken(TOKEN)) {
     );
 
     printEnvDiagnostic();
-
-    process.exit(1);
+    console.error('  ⚠️  الداشبورد بيبقى شغال — أصلح التوكن ثم أعد التشغيل.\n');
 }
 
 if (TOKEN_SOURCE === 'TOKEN') {
@@ -10500,28 +10521,42 @@ if (!MONGO_URI) {
     console.warn('⚠️  MONGO_URI مو موجود — المونغو ما راح يتصل (كل الإعدادات بتضيع).');
 } else if (!/^mongodb(\+srv)?:\/\//.test(MONGO_URI)) {
     console.error('❌ MONGO_URI شكله غلط — لازم يبدأ بـ mongodb:// أو mongodb+srv://');
-    process.exit(1);
+    console.error('   ⚠️  الداشبورد بيبقى شغال، بس الإعدادات ما راح تتحفظ لين تصلحه.\n');
 }
 
 console.log('✅ ENV: التوكن موجود (طول ' + TOKEN.length + ') + MONGO_URI موجود');
 
 
-client.login(TOKEN).catch((err) => {
-    const code = err && err.code;
-    const map = {
-        TokenInvalid: 'التوكن غلط أو ملغى — روح https://discord.com/developers/applications → بوتك → Reset Token ونسخه من جديد.',
-        TokenMissing: 'ما انبعت ولا توكن (فاضي).',
-        TokenType: 'نوع التوكن غلط — لازم يكون Bot Token.',
-        TokenPrivileges: 'التوكن ناقصه صلاحيات — فعّل Message Content Intent و Server Members Intent.'
-    };
+if (TOKEN && looksLikeDiscordToken(TOKEN)) {
+    async function startDiscordLogin() {
+        if (client.isReady()) return;
 
-    console.error(
-        '\n' +
-        '==============================================\n' +
-        '  ❌ فشل تسجيل الدخول: ' + (code || 'unknown') + '\n' +
-        '==============================================\n' +
-        '  ' + (map[code] || (err && err.message) || 'خطأ غير معروف') + '\n'
-    );
+        try {
+            await client.login(TOKEN);
+            console.log('✅ Discord login OK');
+        } catch (err) {
+            const code = err && err.code;
+            const map = {
+                TokenInvalid: 'التوكن غلط أو ملغى — روح https://discord.com/developers/applications → بوتك → Reset Token ونسخه من جديد.',
+                TokenMissing: 'ما انبعت ولا توكن (فاضي).',
+                TokenType: 'نوع التوكن غلط — لازم يكون Bot Token.',
+                TokenPrivileges: 'التوكن ناقصه صلاحيات — فعّل Message Content Intent و Server Members Intent.'
+            };
 
-    process.exit(1);
-});
+            console.error(
+                '\n' +
+                '==============================================\n' +
+                '  ❌ فشل تسجيل الدخول: ' + (code || 'unknown') + '\n' +
+                '==============================================\n' +
+                '  ' + (map[code] || (err && err.message) || 'خطأ غير معروف') + '\n' +
+                '  ⚠️  الداشبورد بيبقى شغال — يعيد المحاولة كل ٣٠ ثانية.\n'
+            );
+
+            setTimeout(startDiscordLogin, 30000).unref();
+        }
+    }
+
+    startDiscordLogin();
+} else {
+    console.error('⚠️  ما فيه توكن صالح — الداشبورد شغال، لكن البوت ما راح يتصل بديسكورد.');
+}

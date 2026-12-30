@@ -301,19 +301,45 @@ function describeDevice(userAgent) {
     return `المتصفح: ${browser} • النظام: ${os} • النوع: ${type}`;
 }
 
-// استخراج الآيبي الحقيقي للزائر (مع مراعاء X-Forwarded-For)
-function clientIp(req) {
-    const forwarded = String(req.headers['x-forwarded-for'] || '')
-        .split(',')
-        .map(value => value.trim())
-        .filter(Boolean)[0];
+function normalizeIp(value) {
+    let ip = String(value || '').trim().replace(/^::ffff:/i, '');
 
-    const raw = forwarded ||
-        String(req.headers['x-real-ip'] || '').trim() ||
-        req.ip ||
-        req.socket?.remoteAddress ||
-        'غير معروف';
-    const clean = String(raw).replace(/^::ffff:/i, '').trim();
+    if (ip.startsWith('[')) {
+        const end = ip.indexOf(']');
+        if (end !== -1) return ip.slice(1, end);
+    }
+
+    if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(ip)) return ip.replace(/:\d+$/, '');
+
+    return ip;
+}
+
+function isPrivateIp(value) {
+    const ip = normalizeIp(value);
+
+    return /^(::1|localhost)$/i.test(ip) ||
+        /^10\./.test(ip) ||
+        /^127\./.test(ip) ||
+        /^169\.254\./.test(ip) ||
+        /^192\.168\./.test(ip) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+        /^fe80:/i.test(ip) ||
+        /^f[cd]/i.test(ip);
+}
+
+// استخراج الآيبي الحقيقي للزائر خلف البروكسي (Render / Cloudflare / Pterodactyl)
+function clientIp(req) {
+    const headers = req.headers || {};
+    const candidates = [
+        headers['cf-connecting-ip'],
+        headers['true-client-ip'],
+        headers['x-real-ip'],
+        ...String(headers['x-forwarded-for'] || '').split(','),
+        req.ip,
+        req.socket?.remoteAddress
+    ].map(normalizeIp).filter(Boolean);
+
+    const clean = candidates.find(ip => !isPrivateIp(ip)) || candidates[0] || 'غير معروف';
 
     return safeLogValue(clean, 45);
 }
@@ -518,15 +544,37 @@ module.exports = function setupDashboard(app, deps) {
         };
     }
 
+    function detectPublicOrigin(req) {
+        const protoHeader = String(req.headers['x-forwarded-proto'] || '')
+            .split(',')
+            .map(value => value.trim())
+            .find(Boolean);
+        const proto = (protoHeader || req.protocol || 'https').split(',')[0].trim();
+
+        let host = String(req.get('host') || '').trim();
+        const forwardedHost = String(req.headers['x-forwarded-host'] || '')
+            .split(',')
+            .map(value => value.trim())
+            .find(Boolean);
+
+        if ((!host || /^(localhost|127\.0\.0\.1)(:|$)/i.test(host)) && forwardedHost) {
+            host = forwardedHost;
+        }
+
+        if (!host) return '';
+
+        return `${proto}://${host}`.replace(/\/+$/, '');
+    }
+
+    let announcedPublicOrigin = '';
+    let announcedCallback = '';
+
     // نكتشف الرابط العام من أول طلب — لازم قبل أي route عشان يلتقط كل شي
     app.use((req, res, next) => {
         try {
-            const host = String(req.get('host') || '').trim();
+            const detected = detectPublicOrigin(req);
 
-            if (host) {
-                const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-                const detected = `${proto}://${host}`.replace(/\/+$/, '');
-
+            if (detected) {
                 if (typeof deps.setRuntimeDashboardUrl === 'function') {
                     deps.setRuntimeDashboardUrl(detected);
                 }
@@ -535,6 +583,26 @@ module.exports = function setupDashboard(app, deps) {
 
                 if (!configured || /localhost|127\.0\.0\.1/i.test(configured)) {
                     process.env.DASHBOARD_REDIRECT_URI = `${detected}/api/auth/callback`;
+                }
+
+                const isPublic = !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(detected);
+
+                if (isPublic && detected !== announcedPublicOrigin) {
+                    announcedPublicOrigin = detected;
+                    announcedCallback = `${detected}/api/auth/callback`;
+                    console.log('\n🔗 رابط الداشبورد الصحيح: ' + detected);
+                    console.log('🔗 سجّل هذا الرابط في Discord > OAuth2 > Redirects:');
+                    console.log('   ' + detected + '/api/auth/callback\n');
+
+                    for (const ownerId of ownerRecipients()) {
+                        Promise.resolve(client.users?.fetch?.(ownerId))
+                            .then(owner => owner?.send(
+                                '🔗 **رابط الداشبورد الصحيح**\n' + detected +
+                                '\n\nسجّل رابط الرجوع في Discord > OAuth2 > Redirects:\n' +
+                                `${detected}/api/auth/callback`
+                            ))
+                            .catch(() => {});
+                    }
                 }
             }
         } catch (e) {
@@ -1159,11 +1227,10 @@ module.exports = function setupDashboard(app, deps) {
         );
     }
 
-    let announcedCallback = '';
-
     function oauthRedirectUri(req) {
         const configured = envValue('DASHBOARD_REDIRECT_URI');
-        const detected = `${req.protocol}://${req.get('host')}/api/auth/callback`;
+        const origin = detectPublicOrigin(req) || `${req.protocol}://${req.get('host')}`;
+        const detected = `${origin}/api/auth/callback`;
 
         // رابط مكتوب على localhost ما ينفع على استضافة عامة — نتجاهله ونكتشفه من الطلب
         const finalUri = configured && !/localhost|127\.0\.0\.1/i.test(configured) ? configured : detected;
@@ -1355,7 +1422,9 @@ module.exports = function setupDashboard(app, deps) {
             clientId: oauthClientId() || null,
             clientIdSource: oauthClientIdSource(),
             hasSecret: Boolean(oauthClientSecret()),
+            dashboardUrl: detectPublicOrigin(req),
             redirectUri: oauthRedirectUri(req),
+            ip: clientIp(req),
             missing: ready ? [] : oauthMissing(),
             hint: oauthHint(),
             loggedIn: Boolean(hasSession(req))
