@@ -1,0 +1,11 @@
+[33mcommit 76dff7267b4627a539a811457f11811448157d59[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author: AnAs <anoosy988@gmail.com>
+Date:   Wed Dec 30 04:09:22 2026 +0300
+
+    update
+
+ dashboard/public/index.html |   11 [32m+[m[31m-[m
+ dashboard/public/style.css  | 1567 [32m+++++++[m[31m------------------------------------[m
+ dashboard/server.js         |    8 [32m+[m[31m-[m
+ index.js                    |   20 [32m+[m[31m-[m
+ 4 files changed, 251 insertions(+), 1355 deletions(-)
