@@ -3827,7 +3827,7 @@ const slashCommands = [
 
     new SlashCommandBuilder()
         .setName('level')
-        .setDescription('عرض مستواك أو مستوى عضو')
+        .setDescription('??? ?????? ?? ????? ???')
         
         .addUserOption(o =>
             o.setName('user')
@@ -5765,7 +5765,7 @@ client.on('interactionCreate', async interaction => {
                     await getSettings(interaction.guild.id);
 
                 const required =
-                    settings.levelSettings.messagesPerLevel;
+                    settings.levelSettings.messagesPerLevel || 50;
 
                 const progress = Math.min(
                     ((messages % required) / required) * 100,
@@ -5774,25 +5774,22 @@ client.on('interactionCreate', async interaction => {
 
                 const filled = Math.round(progress / 10);
                 const empty = 10 - filled;
-
-                const bar =
-                    '▰'.repeat(filled) +
-                    '▱'.repeat(empty);
+                const bar = '??'.repeat(filled) + '?'.repeat(empty);
 
                 return interaction.reply({
                     embeds: [
                         new EmbedBuilder()
-                            .setTitle('📊 مستوى العضو')
+                            .setTitle('? ????? ?????')
                             .setThumbnail(user.displayAvatarURL({ extension: 'png', size: 128 }))
                             .setDescription(
                                 `${user}\n\n` +
-                                `⭐ المستوى: **${level}**\n` +
-                                `💬 الرسائل: **${messages}**\n\n` +
-                                `📈 التقدم نحو المستوى ${level + 1}:\n` +
-                                `\`${bar}\` **${progress.toFixed(0)}%**\n` +
-                                `\`${messages % required}/${required}\` رسائل`
+                                `???????: **${level}**\n` +
+                                `???????: **${messages}**\n\n` +
+                                `?????? ??????? ${level + 1}:\n` +
+                                `${bar} **${progress.toFixed(0)}%**\n` +
+                                `\`${messages % required}/${required}\` ?????`
                             )
-                            .setColor(0x5865F2)
+                            .setColor(0xF5C542)
                     ]
                 });
             }
@@ -9416,8 +9413,8 @@ client.on('messageCreate', async message => {
                         role
                     ).catch(() => {});
 
-                    rewardText =
-                        `\n🎁 حصلت على رتبة ${role}!`;
+                    rewardText = `
+?? ???? ??? ???? ${role}!`;
                 }
             }
 
