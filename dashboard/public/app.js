@@ -50,7 +50,10 @@ async function api(url, options = {}) {
     let data = null;
     try { data = await res.json(); } catch {}
     if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'حدث خطأ، أعد المحاولة.');
+        const err = new Error(data?.error || 'صار خطأ غير متوقع.');
+        err.code = data?.code || (res.status === 401 ? 'AUTH_REQUIRED' : '');
+        err.status = res.status;
+        throw err;
     }
     return data;
 }
@@ -695,15 +698,12 @@ async function renderServer(guildId) {
         const data = await api(`/api/server/${guildId}`);
         GUILD = data;
 
-        // اختصارات + أسماء الوايت ليست محفوظة لكل سيرفر على حدة
         if (switchedGuild) {
             INVITE_STATE.loaded = false;
             INVITE_STATE.invites = [];
             WL_NAMES = {};
         }
 
-        // ما عنده صلاحية الوايت ليست + كان على التبويب = ارجعه لتبويب يقدر يشوفه
-        // (الوايت ليست للمالك/صاحب السيرفر، والحماية لراعي البوت، والباقي مفتوح)
         if (!data.canManageWhitelist && currentTab === 'whitelist') {
             currentTab = data.canManageProtections ? 'protection' : 'overview';
         }
@@ -712,9 +712,9 @@ async function renderServer(guildId) {
         renderTab(currentTab);
     } catch (e) {
         console.error('Dashboard server render failed:', e);
-        toast(e.message, 'err');
-        if (e.message.includes('غير مسجل')) renderLanding();
-        else renderServers();
+        toast(e.message || '???? ??? ???????.', 'err');
+        if (e.code === 'AUTH_REQUIRED' || e.status === 401) { renderLanding(); return; }
+        renderServers();
     }
 }
 
