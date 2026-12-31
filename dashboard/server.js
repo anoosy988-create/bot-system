@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const session = require('express-session');
 const crypto = require('crypto');
 const https = require('https');
@@ -7,36 +7,36 @@ const path = require('path');
 
 const tickets = require('../tickets.js');
 
-const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;   // أسبوع
-const OAUTH_STATE_TTL = 10 * 60 * 1000;   // 10 دقائق
-const SERVERS_CACHE_TTL = 30 * 60 * 1000;      // 30 دقيقة
+const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;   // ط£ط³ط¨ظˆط¹
+const OAUTH_STATE_TTL = 10 * 60 * 1000;   // 10 ط¯ظ‚ط§ط¦ظ‚
+const SERVERS_CACHE_TTL = 30 * 60 * 1000;      // 30 ط¯ظ‚ظٹظ‚ط©
 
     const DISCORD_API = 'https://discord.com/api/v10';
     const DISCORD_OAUTH_URL = 'https://discord.com/oauth2/authorize';
 
-// الصلاحيات المطلوبة للدخول: identify + guilds (لجلب قائمة سيرفرات المستخدم)
+// ط§ظ„طµظ„ط§ط­ظٹط§طھ ط§ظ„ظ…ط·ظ„ظˆط¨ط© ظ„ظ„ط¯ط®ظˆظ„: identify + guilds (ظ„ط¬ظ„ط¨ ظ‚ط§ط¦ظ…ط© ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ…)
 const OAUTH_SCOPES = 'identify guilds';
 
-// صلاحية Administrator في ديسكورد (bit 3 = 0x8) — البت اللي نفلتر عليه
+// طµظ„ط§ط­ظٹط© Administrator ظپظٹ ط¯ظٹط³ظƒظˆط±ط¯ (bit 3 = 0x8) â€” ط§ظ„ط¨طھ ط§ظ„ظ„ظٹ ظ†ظپظ„طھط± ط¹ظ„ظٹظ‡
 const PERM_ADMINISTRATOR = 0x8;
 
 
-// العقوبات المسموحة لكل مقياس حماية (نفسها في index.js)
+// ط§ظ„ط¹ظ‚ظˆط¨ط§طھ ط§ظ„ظ…ط³ظ…ظˆط­ط© ظ„ظƒظ„ ظ…ظ‚ظٹط§ط³ ط­ظ…ط§ظٹط© (ظ†ظپط³ظ‡ط§ ظپظٹ index.js)
 const PROTECTION_ACTIONS = ['ban', 'kick', 'timeout', 'jail', 'removeroles'];
 
-// ⚡ أوامر الاختصارات اللي تقدر تنفَّذ عقوبة على عضو (نفسها في index.js/app.js)
+// âڑ، ط£ظˆط§ظ…ط± ط§ظ„ط§ط®طھطµط§ط±ط§طھ ط§ظ„ظ„ظٹ طھظ‚ط¯ط± طھظ†ظپظژظ‘ط° ط¹ظ‚ظˆط¨ط© ط¹ظ„ظ‰ ط¹ط¶ظˆ (ظ†ظپط³ظ‡ط§ ظپظٹ index.js/app.js)
 const PUNISH_SHORTCUT_COMMANDS = ['ban', 'kick', 'timeout', 'jail'];
 
 const SESSION_COOKIE_NAME = 'dash.sid';
 
-// المهلة قبل ما نعيد جلب سيرفرات المستخدم من ديسكورد
-const OAUTH_GUILDS_TTL = 30 * 60 * 1000;     // 30 دقيقة
+// ط§ظ„ظ…ظ‡ظ„ط© ظ‚ط¨ظ„ ظ…ط§ ظ†ط¹ظٹط¯ ط¬ظ„ط¨ ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ… ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯
+const OAUTH_GUILDS_TTL = 30 * 60 * 1000;     // 30 ط¯ظ‚ظٹظ‚ط©
 
 // ======================================================
-// شبكة أمان لملف .env
-// بعض الاستضافات ما تحمل dotenv قبل تركيب الداشبورد، فيطلع
-// "تسجيل الدخول مو مفعّل" والعميل موجود فعلاً بالاستضافة.
-// نقرأ الملف ourselves — ونملأ الناقص فقط (ما نكتب فوق أي متغيّر موجود).
+// ط´ط¨ظƒط© ط£ظ…ط§ظ† ظ„ظ…ظ„ظپ .env
+// ط¨ط¹ط¶ ط§ظ„ط§ط³طھط¶ط§ظپط§طھ ظ…ط§ طھط­ظ…ظ„ dotenv ظ‚ط¨ظ„ طھط±ظƒظٹط¨ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯طŒ ظپظٹط·ظ„ط¹
+// "طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ظ…ظˆ ظ…ظپط¹ظ‘ظ„" ظˆط§ظ„ط¹ظ…ظٹظ„ ظ…ظˆط¬ظˆط¯ ظپط¹ظ„ط§ظ‹ ط¨ط§ظ„ط§ط³طھط¶ط§ظپط©.
+// ظ†ظ‚ط±ط£ ط§ظ„ظ…ظ„ظپ ourselves â€” ظˆظ†ظ…ظ„ط£ ط§ظ„ظ†ط§ظ‚طµ ظپظ‚ط· (ظ…ط§ ظ†ظƒطھط¨ ظپظˆظ‚ ط£ظٹ ظ…طھط؛ظٹظ‘ط± ظ…ظˆط¬ظˆط¯).
 // ======================================================
 const ENV_FALLBACK_KEYS = [
     'DASHBOARD_CLIENT_ID',
@@ -57,7 +57,7 @@ function envFileValues() {
 
     envFileCache = {};
 
-    // تقدر توقف قراءة ملف .env بـ DASHBOARD_ENV_FILE=0 (اختبارات / استضافة)
+    // طھظ‚ط¯ط± طھظˆظ‚ظپ ظ‚ط±ط§ط،ط© ظ…ظ„ظپ .env ط¨ظ€ DASHBOARD_ENV_FILE=0 (ط§ط®طھط¨ط§ط±ط§طھ / ط§ط³طھط¶ط§ظپط©)
     if (/^(0|false|no|off)$/i.test(String(process.env.DASHBOARD_ENV_FILE || ''))) return envFileCache;
 
     try {
@@ -89,7 +89,7 @@ function envFileValues() {
     return envFileCache;
 }
 
-// أولوية: متغيّرات العملية (الاستضافة) → ملف .env
+// ط£ظˆظ„ظˆظٹط©: ظ…طھط؛ظٹظ‘ط±ط§طھ ط§ظ„ط¹ظ…ظ„ظٹط© (ط§ظ„ط§ط³طھط¶ط§ظپط©) â†’ ظ…ظ„ظپ .env
 function envValue(...keys) {
     for (const key of keys) {
         const value = String(process.env[key] || '').trim();
@@ -112,11 +112,11 @@ const sessions = new Map();                    // token -> { userId, createdAt }
 const serversCache = new Map();                // userId -> { guilds, cachedAt }
 const oauthStates = new Map();                 // state -> { createdAt }
 const accessCache = new Map();                 // userId -> { revoked, at }
-const ACCESS_CACHE_TTL = 15 * 1000;            // 15 ثانية
+const ACCESS_CACHE_TTL = 15 * 1000;            // 15 ط«ط§ظ†ظٹط©
 
 // ======================================================
-// فلترة سيرفرات المستخدم: نُبقي سيرفرات Administrator فقط
-// العملية المطلوبة: (guild.permissions & 0x8) === 0x8
+// ظپظ„طھط±ط© ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ…: ظ†ظڈط¨ظ‚ظٹ ط³ظٹط±ظپط±ط§طھ Administrator ظپظ‚ط·
+// ط§ظ„ط¹ظ…ظ„ظٹط© ط§ظ„ظ…ط·ظ„ظˆط¨ط©: (guild.permissions & 0x8) === 0x8
 // ======================================================
 function filterAdminGuilds(rawGuilds) {
     if (!Array.isArray(rawGuilds)) return [];
@@ -125,22 +125,22 @@ function filterAdminGuilds(rawGuilds) {
         .filter(g => g && (g.owner === true || (Number(g.permissions) & PERM_ADMINISTRATOR) === PERM_ADMINISTRATOR))
         .map(g => ({
             id: String(g.id),
-            name: g.name || 'سيرفر',
+            name: g.name || 'ط³ظٹط±ظپط±',
             icon: g.icon ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=256` : null,
             owner: g.owner === true,
             permissions: String(g.permissions ?? '0'),
             hasAdministrator: (Number(g.permissions) & PERM_ADMINISTRATOR) === PERM_ADMINISTRATOR,
-            // أعداد تقريبية يرسلها ديسكورد مع قائمة السيرفرات
+            // ط£ط¹ط¯ط§ط¯ طھظ‚ط±ظٹط¨ظٹط© ظٹط±ط³ظ„ظ‡ط§ ط¯ظٹط³ظƒظˆط±ط¯ ظ…ط¹ ظ‚ط§ط¦ظ…ط© ط§ظ„ط³ظٹط±ظپط±ط§طھ
             approximate_member_count: Number.isFinite(g.approximate_member_count) ? g.approximate_member_count : null,
             approximate_presence_count: Number.isFinite(g.approximate_presence_count) ? g.approximate_presence_count : null
         }));
 }
 
 // ======================================================
-// الجلسات: كوكي موقّع يبقى فعّال حتى بعد إعادة تشغيل البوت
+// ط§ظ„ط¬ظ„ط³ط§طھ: ظƒظˆظƒظٹ ظ…ظˆظ‚ظ‘ط¹ ظٹط¨ظ‚ظ‰ ظپط¹ظ‘ط§ظ„ ط­طھظ‰ ط¨ط¹ط¯ ط¥ط¹ط§ط¯ط© طھط´ط؛ظٹظ„ ط§ظ„ط¨ظˆطھ
 // ======================================================
 
-// مفتاح توقيع الجلسات: يُقرأ من .env أو يُولَّد عشوائياً مرة واحدة عند التشغيل
+// ظ…ظپطھط§ط­ طھظˆظ‚ظٹط¹ ط§ظ„ط¬ظ„ط³ط§طھ: ظٹظڈظ‚ط±ط£ ظ…ظ† .env ط£ظˆ ظٹظڈظˆظ„ظژظ‘ط¯ ط¹ط´ظˆط§ط¦ظٹط§ظ‹ ظ…ط±ط© ظˆط§ط­ط¯ط© ط¹ظ†ط¯ ط§ظ„طھط´ط؛ظٹظ„
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
 function sessionSecret() {
@@ -180,13 +180,13 @@ function verifyToken(token) {
 }
 
 function hasSession(req) {
-    // 1) الجلسة الأساسية: express-session
+    // 1) ط§ظ„ط¬ظ„ط³ط© ط§ظ„ط£ط³ط§ط³ظٹط©: express-session
     const data = req?.session?.user;
     if (data?.userId) {
         return { token: null, userId: String(data.userId), guilds: data.guilds || [] };
     }
 
-    // 2) كوكي موقّع قديم (جلسات ما قبل express-session) → ننقله للجلسة الجديدة
+    // 2) ظƒظˆظƒظٹ ظ…ظˆظ‚ظ‘ط¹ ظ‚ط¯ظٹظ… (ط¬ظ„ط³ط§طھ ظ…ط§ ظ‚ط¨ظ„ express-session) â†’ ظ†ظ†ظ‚ظ„ظ‡ ظ„ظ„ط¬ظ„ط³ط© ط§ظ„ط¬ط¯ظٹط¯ط©
     const token = parseCookies(req).dash_session;
     if (!token) return null;
 
@@ -213,15 +213,15 @@ function parseCookies(req) {
     return out;
 }
 
-// طلب JSON من ديسكورد عبر HTTPS
-// form: true → يرسل البيانات application/x-www-form-urlencoded (المطلوب لنقطة oauth2/token)
+// ط·ظ„ط¨ JSON ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯ ط¹ط¨ط± HTTPS
+// form: true â†’ ظٹط±ط³ظ„ ط§ظ„ط¨ظٹط§ظ†ط§طھ application/x-www-form-urlencoded (ط§ظ„ظ…ط·ظ„ظˆط¨ ظ„ظ†ظ‚ط·ط© oauth2/token)
 function discordRequest(url, { method = 'GET', body = null, headers = {}, form = false } = {}) {
     return new Promise((resolve, reject) => {
         let parsed;
         try {
             parsed = new URL(url);
         } catch {
-            reject(new Error('رابط غير صالح'));
+            reject(new Error('ط±ط§ط¨ط· ط؛ظٹط± طµط§ظ„ط­'));
             return;
         }
 
@@ -264,7 +264,7 @@ function discordRequest(url, { method = 'GET', body = null, headers = {}, form =
             }
         );
 
-        request.setTimeout(10000, () => request.destroy(new Error('انتهت مهلة الاتصال بديسكورد')));
+        request.setTimeout(10000, () => request.destroy(new Error('ط§ظ†طھظ‡طھ ظ…ظ‡ظ„ط© ط§ظ„ط§طھطµط§ظ„ ط¨ط¯ظٹط³ظƒظˆط±ط¯')));
         request.on('error', reject);
         if (payload) request.write(payload);
         request.end();
@@ -272,12 +272,12 @@ function discordRequest(url, { method = 'GET', body = null, headers = {}, form =
 }
 
 function safeLogValue(value, maxLength = 500) {
-    return String(value || '').replace(/[\r\n`]/g, ' ').trim().slice(0, maxLength) || 'غير معروف';
+    return String(value || '').replace(/[\r\n`]/g, ' ').trim().slice(0, maxLength) || 'ط؛ظٹط± ظ…ط¹ط±ظˆظپ';
 }
 
 function describeDevice(userAgent) {
     const value = String(userAgent || '');
-    let browser = 'متصفح غير معروف';
+    let browser = 'ظ…طھطµظپط­ ط؛ظٹط± ظ…ط¹ط±ظˆظپ';
 
     if (/Edg(?:A|iOS)?\//i.test(value)) browser = 'Microsoft Edge';
     else if (/OPR\/|Opera\//i.test(value)) browser = 'Opera';
@@ -286,19 +286,19 @@ function describeDevice(userAgent) {
     else if (/Chrome\/|CriOS\//i.test(value)) browser = 'Google Chrome';
     else if (/Safari\//i.test(value)) browser = 'Safari';
 
-    let os = 'نظام غير معروف';
+    let os = 'ظ†ط¸ط§ظ… ط؛ظٹط± ظ…ط¹ط±ظˆظپ';
     if (/Windows/i.test(value)) os = 'Windows';
     else if (/Android/i.test(value)) os = 'Android';
     else if (/iPhone|iPad|iPod/i.test(value)) os = 'iOS / iPadOS';
     else if (/Macintosh|Mac OS X/i.test(value)) os = 'macOS';
     else if (/Linux/i.test(value)) os = 'Linux';
 
-    let type = 'جهاز غير معروف';
-    if (/iPad|Tablet|PlayBook|Silk/i.test(value)) type = 'جهاز لوحي';
-    else if (/Mobile|iPhone|iPod|Android/i.test(value)) type = 'هاتف';
-    else if (/Windows|Macintosh|Mac OS X|Linux/i.test(value)) type = 'حاسوب';
+    let type = 'ط¬ظ‡ط§ط² ط؛ظٹط± ظ…ط¹ط±ظˆظپ';
+    if (/iPad|Tablet|PlayBook|Silk/i.test(value)) type = 'ط¬ظ‡ط§ط² ظ„ظˆط­ظٹ';
+    else if (/Mobile|iPhone|iPod|Android/i.test(value)) type = 'ظ‡ط§طھظپ';
+    else if (/Windows|Macintosh|Mac OS X|Linux/i.test(value)) type = 'ط­ط§ط³ظˆط¨';
 
-    return `المتصفح: ${browser} • النظام: ${os} • النوع: ${type}`;
+    return `ط§ظ„ظ…طھطµظپط­: ${browser} â€¢ ط§ظ„ظ†ط¸ط§ظ…: ${os} â€¢ ط§ظ„ظ†ظˆط¹: ${type}`;
 }
 
 function normalizeIp(value) {
@@ -327,7 +327,7 @@ function isPrivateIp(value) {
         /^f[cd]/i.test(ip);
 }
 
-// استخراج الآيبي الحقيقي للزائر خلف البروكسي (Render / Cloudflare / Pterodactyl)
+// ط§ط³طھط®ط±ط§ط¬ ط§ظ„ط¢ظٹط¨ظٹ ط§ظ„ط­ظ‚ظٹظ‚ظٹ ظ„ظ„ط²ط§ط¦ط± ط®ظ„ظپ ط§ظ„ط¨ط±ظˆظƒط³ظٹ (Render / Cloudflare / Pterodactyl)
 function clientIp(req) {
     const headers = req.headers || {};
     const candidates = [
@@ -339,7 +339,7 @@ function clientIp(req) {
         req.socket?.remoteAddress
     ].map(normalizeIp).filter(Boolean);
 
-    const clean = candidates.find(ip => !isPrivateIp(ip)) || candidates[0] || 'غير معروف';
+    const clean = candidates.find(ip => !isPrivateIp(ip)) || candidates[0] || 'ط؛ظٹط± ظ…ط¹ط±ظˆظپ';
 
     return safeLogValue(clean, 45);
 }
@@ -461,8 +461,8 @@ module.exports = function setupDashboard(app, deps) {
         PermissionsBitField
     } = deps;
 
-    // يتحقق من عقوبة "shortcut:<name>": يرجّع الصيغة الموحّدة لو الاختصار
-    // محفوظ وأمره يقدر يعاقب، وإلا يرجّع null (ما نخزّنش إعدادات معطوبة)
+    // ظٹطھط­ظ‚ظ‚ ظ…ظ† ط¹ظ‚ظˆط¨ط© "shortcut:<name>": ظٹط±ط¬ظ‘ط¹ ط§ظ„طµظٹط؛ط© ط§ظ„ظ…ظˆط­ظ‘ط¯ط© ظ„ظˆ ط§ظ„ط§ط®طھطµط§ط±
+    // ظ…ط­ظپظˆط¸ ظˆط£ظ…ط±ظ‡ ظٹظ‚ط¯ط± ظٹط¹ط§ظ‚ط¨طŒ ظˆط¥ظ„ط§ ظٹط±ط¬ظ‘ط¹ null (ظ…ط§ ظ†ط®ط²ظ‘ظ†ط´ ط¥ط¹ط¯ط§ط¯ط§طھ ظ…ط¹ط·ظˆط¨ط©)
     function resolveShortcutAction(value, settings) {
         if (typeof value !== 'string' || !value.startsWith('shortcut:')) return null;
 
@@ -485,7 +485,7 @@ module.exports = function setupDashboard(app, deps) {
     let botAvatarCache = null;
 
     // ======================================================
-    // الجلسات: express-session (الجلسة الأساسية) + كوكي موقّع (توافق مع الجلسات القديمة)
+    // ط§ظ„ط¬ظ„ط³ط§طھ: express-session (ط§ظ„ط¬ظ„ط³ط© ط§ظ„ط£ط³ط§ط³ظٹط©) + ظƒظˆظƒظٹ ظ…ظˆظ‚ظ‘ط¹ (طھظˆط§ظپظ‚ ظ…ط¹ ط§ظ„ط¬ظ„ط³ط§طھ ط§ظ„ظ‚ط¯ظٹظ…ط©)
     // ======================================================
     app.use(
         session({
@@ -497,7 +497,7 @@ module.exports = function setupDashboard(app, deps) {
             cookie: {
                 httpOnly: true,
                 sameSite: 'lax',
-                secure: false,          // يتفعل تلقائياً عبر req.secure في الكوكي الموقّع
+                secure: false,          // ظٹطھظپط¹ظ„ طھظ„ظ‚ط§ط¦ظٹط§ظ‹ ط¹ط¨ط± req.secure ظپظٹ ط§ظ„ظƒظˆظƒظٹ ط§ظ„ظ…ظˆظ‚ظ‘ط¹
                 maxAge: SESSION_TTL
             }
         })
@@ -583,7 +583,7 @@ module.exports = function setupDashboard(app, deps) {
 
     let announcedPublicOrigin = '';
 
-    // نكتشف الرابط العام من أول طلب — لازم قبل أي route عشان يلتقط كل شي
+    // ظ†ظƒطھط´ظپ ط§ظ„ط±ط§ط¨ط· ط§ظ„ط¹ط§ظ… ظ…ظ† ط£ظˆظ„ ط·ظ„ط¨ â€” ظ„ط§ط²ظ… ظ‚ط¨ظ„ ط£ظٹ route ط¹ط´ط§ظ† ظٹظ„طھظ‚ط· ظƒظ„ ط´ظٹ
     app.use((req, res, next) => {
         try {
             const detected = detectPublicOrigin(req);
@@ -599,13 +599,13 @@ module.exports = function setupDashboard(app, deps) {
                     announcedPublicOrigin = detected;
                     const callback = oauthRedirectUri(req);
 
-                    console.log('\n🔗 رابط الداشبورد الصحيح: ' + detected);
+                    console.log('\nًں”— ط±ط§ط¨ط· ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط§ظ„طµط­ظٹط­: ' + detected);
 
                     for (const ownerId of ownerRecipients()) {
                         Promise.resolve(client.users?.fetch?.(ownerId))
                             .then(owner => owner?.send(
-                                '🔗 **رابط الداشبورد الصحيح**\n' + detected +
-                                '\n\nسجّل رابط الرجوع في Discord > OAuth2 > Redirects:\n' +
+                                'ًں”— **ط±ط§ط¨ط· ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط§ظ„طµط­ظٹط­**\n' + detected +
+                                '\n\nط³ط¬ظ‘ظ„ ط±ط§ط¨ط· ط§ظ„ط±ط¬ظˆط¹ ظپظٹ Discord > OAuth2 > Redirects:\n' +
                                 callback
                             ))
                             .catch(() => {});
@@ -624,7 +624,7 @@ module.exports = function setupDashboard(app, deps) {
         lastModified: true,
         maxAge: 0,
         setHeaders: res => {
-            // ما نعتمد على الكاش أبداً — app.js يتغير بكثرة والأخطاء تصعب
+            // ظ…ط§ ظ†ط¹طھظ…ط¯ ط¹ظ„ظ‰ ط§ظ„ظƒط§ط´ ط£ط¨ط¯ط§ظ‹ â€” app.js ظٹطھط؛ظٹط± ط¨ظƒط«ط±ط© ظˆط§ظ„ط£ط®ط·ط§ط، طھطµط¹ط¨
             res.setHeader('Cache-Control', 'no-store, must-revalidate');
         }
     }));
@@ -645,23 +645,23 @@ module.exports = function setupDashboard(app, deps) {
         }
     }
 
-    // إحصائيات الواجهة الرئيسية:
-    // كم سيرفر داخله المستخدم، كم عضو في كل السيرفرات، وكم واحد أونلاين
-    // ملاحظة: البوت ما عليه intent Presence، فالعدد الأونلاين يجيب من
-    // أرقام ديسكورد التقريبية في /users/@me/guilds
+    // ط¥ط­طµط§ط¦ظٹط§طھ ط§ظ„ظˆط§ط¬ظ‡ط© ط§ظ„ط±ط¦ظٹط³ظٹط©:
+    // ظƒظ… ط³ظٹط±ظپط± ط¯ط§ط®ظ„ظ‡ ط§ظ„ظ…ط³طھط®ط¯ظ…طŒ ظƒظ… ط¹ط¶ظˆ ظپظٹ ظƒظ„ ط§ظ„ط³ظٹط±ظپط±ط§طھطŒ ظˆظƒظ… ظˆط§ط­ط¯ ط£ظˆظ†ظ„ط§ظٹظ†
+    // ظ…ظ„ط§ط­ط¸ط©: ط§ظ„ط¨ظˆطھ ظ…ط§ ط¹ظ„ظٹظ‡ intent PresenceطŒ ظپط§ظ„ط¹ط¯ط¯ ط§ظ„ط£ظˆظ†ظ„ط§ظٹظ† ظٹط¬ظٹط¨ ظ…ظ†
+    // ط£ط±ظ‚ط§ظ… ط¯ظٹط³ظƒظˆط±ط¯ ط§ظ„طھظ‚ط±ظٹط¨ظٹط© ظپظٹ /users/@me/guilds
     function dashboardStats(sessionGuilds = [], liveGuilds = []) {
         const all = [...client.guilds.cache.values()];
 
-        // 1) الأعضاء من كاش البوت (السيرفرات اللي البوت داخلها)
+        // 1) ط§ظ„ط£ط¹ط¶ط§ط، ظ…ظ† ظƒط§ط´ ط§ظ„ط¨ظˆطھ (ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ„ظٹ ط§ظ„ط¨ظˆطھ ط¯ط§ط®ظ„ظ‡ط§)
         let botMembers = 0;
         for (const g of all) botMembers += Number(g.memberCount || 0);
 
-        // 2) من قائمة OAuth (كل سيرفرات المستخدم)
+        // 2) ظ…ظ† ظ‚ط§ط¦ظ…ط© OAuth (ظƒظ„ ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ…)
         const members = sessionGuilds.reduce((sum, g) => sum + Number(g.approximate_member_count || 0), 0);
         const online = sessionGuilds.reduce((sum, g) => sum + Number(g.approximate_presence_count || 0), 0);
         const hasCounts = sessionGuilds.some(g => Number.isFinite(g.approximate_member_count));
 
-        // 3) احتياطي: لو ديسكورد ما أرسل الأعداد التقريبية نستخدم كاش البوت
+        // 3) ط§ط­طھظٹط§ط·ظٹ: ظ„ظˆ ط¯ظٹط³ظƒظˆط±ط¯ ظ…ط§ ط£ط±ط³ظ„ ط§ظ„ط£ط¹ط¯ط§ط¯ ط§ظ„طھظ‚ط±ظٹط¨ظٹط© ظ†ط³طھط®ط¯ظ… ظƒط§ط´ ط§ظ„ط¨ظˆطھ
         const fallbackMembers = liveGuilds.reduce((sum, g) => sum + Number(g.memberCount || 0), 0);
         let onlineMembers = 0;
         for (const g of all) {
@@ -683,7 +683,7 @@ module.exports = function setupDashboard(app, deps) {
         };
     }
 
-    // هل صاحب الحساب مفعّل بالداشبورد؟ (لو المالك ألغاه بـ /dashboard revoke)
+    // ظ‡ظ„ طµط§ط­ط¨ ط§ظ„ط­ط³ط§ط¨ ظ…ظپط¹ظ‘ظ„ ط¨ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯طں (ظ„ظˆ ط§ظ„ظ…ط§ظ„ظƒ ط£ظ„ط؛ط§ظ‡ ط¨ظ€ /dashboard revoke)
     async function isDashboardRevoked(userId) {
         const key = String(userId);
         const cached = accessCache.get(key);
@@ -700,24 +700,31 @@ module.exports = function setupDashboard(app, deps) {
         return revoked;
     }
 
-    // هل المستخدم يقدر يشوف/يدير هذا السيرفر؟
+    // ظ‡ظ„ ط§ظ„ظ…ط³طھط®ط¯ظ… ظٹظ‚ط¯ط± ظٹط´ظˆظپ/ظٹط¯ظٹط± ظ‡ط°ط§ ط§ظ„ط³ظٹط±ظپط±طں
+    function isAboveBotRole(member, guild) {
+        const botHighest = guild?.members?.me?.roles?.highest;
+        if (!botHighest) return false;
+        const pos = member?.roles?.highest?.position ?? -1;
+        return pos > botHighest.position;
+    }
+
+    // Dashboard access: owner OR member with a role above the bot's highest role.
     async function canManage(userId, guild) {
         if (await isDashboardRevoked(userId)) return false;
+        if (isBotOwner(userId)) return true;
 
         const member = await getUserGuildMember(guild, userId);
         if (!member) return false;
 
-        return isServerAdmin(member, guild) || memberHasStaffRole(member, guild);
+        return isAboveBotRole(member, guild);
     }
-
-    // 🔒 الوايت ليست: راعي البوت (OWNER_IDS) أو راعي السيرفر فقط
     function isWhitelistManager(userId, guild) {
         if (!userId) return false;
         if (ownerRecipients().includes(String(userId))) return true;
         return Boolean(guild?.ownerId) && String(guild.ownerId) === String(userId);
     }
 
-    // جلب السيرفرات المجوّزة للمستخدم، وحفظها في قاعدة البيانات (كاش دائم)
+    // ط¬ظ„ط¨ ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط¬ظˆظ‘ط²ط© ظ„ظ„ظ…ط³طھط®ط¯ظ…طŒ ظˆط­ظپط¸ظ‡ط§ ظپظٹ ظ‚ط§ط¹ط¯ط© ط§ظ„ط¨ظٹط§ظ†ط§طھ (ظƒط§ط´ ط¯ط§ط¦ظ…)
     async function fetchAccessibleServers(userId) {
         const guilds = [];
         for (const guild of client.guilds.cache.values()) {
@@ -758,17 +765,17 @@ module.exports = function setupDashboard(app, deps) {
         return guilds;
     }
 
-    // تحديث في الخلفية حتى لا ينتظر المستخدم عندما يكون الكاش جاهزاً
+    // طھط­ط¯ظٹط« ظپظٹ ط§ظ„ط®ظ„ظپظٹط© ط­طھظ‰ ظ„ط§ ظٹظ†طھط¸ط± ط§ظ„ظ…ط³طھط®ط¯ظ… ط¹ظ†ط¯ظ…ط§ ظٹظƒظˆظ† ط§ظ„ظƒط§ط´ ط¬ط§ظ‡ط²ط§ظ‹
     async function refreshServersInBackground(userId) {
         try {
             await fetchAccessibleServers(userId);
         } catch {}
     }
 
-    // لائحة السيرفرات المسموح للمستخدم إدارتها:
-    // 1) إذا كان بالذاكرة (30 دقيقة) -> فوراً
-    // 2) إلا إذا لُفيت له من قبل (قاعدة البيانات) -> فوراً + تحديث بالخلفية
-    // 3) غير ذلك -> يجلب ويفحص ويحفظ أول مرة
+    // ظ„ط§ط¦ط­ط© ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³ظ…ظˆط­ ظ„ظ„ظ…ط³طھط®ط¯ظ… ط¥ط¯ط§ط±طھظ‡ط§:
+    // 1) ط¥ط°ط§ ظƒط§ظ† ط¨ط§ظ„ط°ط§ظƒط±ط© (30 ط¯ظ‚ظٹظ‚ط©) -> ظپظˆط±ط§ظ‹
+    // 2) ط¥ظ„ط§ ط¥ط°ط§ ظ„ظڈظپظٹطھ ظ„ظ‡ ظ…ظ† ظ‚ط¨ظ„ (ظ‚ط§ط¹ط¯ط© ط§ظ„ط¨ظٹط§ظ†ط§طھ) -> ظپظˆط±ط§ظ‹ + طھط­ط¯ظٹط« ط¨ط§ظ„ط®ظ„ظپظٹط©
+    // 3) ط؛ظٹط± ط°ظ„ظƒ -> ظٹط¬ظ„ط¨ ظˆظٹظپط­طµ ظˆظٹط­ظپط¸ ط£ظˆظ„ ظ…ط±ط©
     async function filterCachedServers(userId, entries) {
         const allowed = [];
         for (const entry of entries) {
@@ -791,7 +798,7 @@ module.exports = function setupDashboard(app, deps) {
         return fetchAccessibleServers(userId);
     }
 
-    // مالك الداشبورد: OWNER_IDS (مفصولة بفاصلة) أو OWNER_ID
+    // ظ…ط§ظ„ظƒ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯: OWNER_IDS (ظ…ظپطµظˆظ„ط© ط¨ظپط§طµظ„ط©) ط£ظˆ OWNER_ID
     function ownerRecipients() {
         const list = String(process.env.OWNER_IDS || OWNER_ID)
             .split(',')
@@ -801,31 +808,31 @@ module.exports = function setupDashboard(app, deps) {
         return [...new Set(list.length ? list : [OWNER_ID])];
     }
 
-    // 🔒 راعي البوت (هو الي رتّب البوت): له وحده إعدادات الحماية
-    // أي إدمن ثاني يدخل الداشبورد ويشوف، بس ما يلمس إعدادات الحماية.
+    // ًں”’ ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ (ظ‡ظˆ ط§ظ„ظٹ ط±طھظ‘ط¨ ط§ظ„ط¨ظˆطھ): ظ„ظ‡ ظˆط­ط¯ظ‡ ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ط­ظ…ط§ظٹط©
+    // ط£ظٹ ط¥ط¯ظ…ظ† ط«ط§ظ†ظٹ ظٹط¯ط®ظ„ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ظˆظٹط´ظˆظپطŒ ط¨ط³ ظ…ط§ ظٹظ„ظ…ط³ ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ط­ظ…ط§ظٹط©.
     function isBotOwner(userId) {
         if (!userId) return false;
         return ownerRecipients().includes(String(userId));
     }
 
     // ======================================================
-    // قائمة السيرفرات الموحّدة للمستخدم
-    // 1) سيرفرات البوت اللي المستخدم يقدر يديرها (botInside = true)
-    // 2) سيرفراته اللي عنده فيها Administrator من ديسكورد والبوت مو داخلها
-    //    (botInside = false) — عشان يعرف وين يضيف البوت
+    // ظ‚ط§ط¦ظ…ط© ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ظˆط­ظ‘ط¯ط© ظ„ظ„ظ…ط³طھط®ط¯ظ…
+    // 1) ط³ظٹط±ظپط±ط§طھ ط§ظ„ط¨ظˆطھ ط§ظ„ظ„ظٹ ط§ظ„ظ…ط³طھط®ط¯ظ… ظٹظ‚ط¯ط± ظٹط¯ظٹط±ظ‡ط§ (botInside = true)
+    // 2) ط³ظٹط±ظپط±ط§طھظ‡ ط§ظ„ظ„ظٹ ط¹ظ†ط¯ظ‡ ظپظٹظ‡ط§ Administrator ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯ ظˆط§ظ„ط¨ظˆطھ ظ…ظˆ ط¯ط§ط®ظ„ظ‡ط§
+    //    (botInside = false) â€” ط¹ط´ط§ظ† ظٹط¹ط±ظپ ظˆظٹظ† ظٹط¶ظٹظپ ط§ظ„ط¨ظˆطھ
     // ======================================================
     function botInside(guildId) {
         return client.guilds.cache.has(String(guildId));
     }
 
     function liveGuildRow(guild) {
-        // يجينا بأي شكل: كائن Guild من كاش البوت، أو صف جاهز من كاش السيرفرات
+        // ظٹط¬ظٹظ†ط§ ط¨ط£ظٹ ط´ظƒظ„: ظƒط§ط¦ظ† Guild ظ…ظ† ظƒط§ط´ ط§ظ„ط¨ظˆطھطŒ ط£ظˆ طµظپ ط¬ط§ظ‡ط² ظ…ظ† ظƒط§ط´ ط§ظ„ط³ظٹط±ظپط±ط§طھ
         const icon = typeof guild.iconURL === 'function' ? guild.iconURL({ size: 256 }) : (guild.icon ?? null);
         const banner = typeof guild.bannerURL === 'function' ? guild.bannerURL({ size: 256 }) : (guild.banner ?? null);
 
         return {
             id: String(guild.id),
-            name: guild.name || 'سيرفر',
+            name: guild.name || 'ط³ظٹط±ظپط±',
             icon,
             banner,
             memberCount: guild.memberCount ?? null,
@@ -842,13 +849,13 @@ module.exports = function setupDashboard(app, deps) {
     }
 
     function externalGuildRow(guild) {
-        // البوت ممكن يكون داخل السيرفر بس المستخدم ما قدر نقرأ عضويته —
-        // نرجع للواقع بدل ما نفترض إنه مو داخل
+        // ط§ظ„ط¨ظˆطھ ظ…ظ…ظƒظ† ظٹظƒظˆظ† ط¯ط§ط®ظ„ ط§ظ„ط³ظٹط±ظپط± ط¨ط³ ط§ظ„ظ…ط³طھط®ط¯ظ… ظ…ط§ ظ‚ط¯ط± ظ†ظ‚ط±ط£ ط¹ط¶ظˆظٹطھظ‡ â€”
+        // ظ†ط±ط¬ط¹ ظ„ظ„ظˆط§ظ‚ط¹ ط¨ط¯ظ„ ظ…ط§ ظ†ظپطھط±ط¶ ط¥ظ†ظ‡ ظ…ظˆ ط¯ط§ط®ظ„
         const inside = botInside(guild.id);
 
         return {
             id: String(guild.id),
-            name: guild.name || 'سيرفر',
+            name: guild.name || 'ط³ظٹط±ظپط±',
             icon: guild.icon || null,
             banner: null,
             memberCount: Number.isFinite(guild.approximate_member_count) ? guild.approximate_member_count : null,
@@ -886,9 +893,9 @@ module.exports = function setupDashboard(app, deps) {
     }
 
     // ======================================================
-    // سيرفرات المستخدم من ديسكورد (تُحدَّث كل 30 دقيقة)
-    // لو التوكن انتهى نجدده من الـ refresh_token المحفوظ بالجلسة،
-    // وإلا ما نفقد قائمة السيرفرات اللي البوت مو داخلها.
+    // ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ… ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯ (طھظڈط­ط¯ظژظ‘ط« ظƒظ„ 30 ط¯ظ‚ظٹظ‚ط©)
+    // ظ„ظˆ ط§ظ„طھظˆظƒظ† ط§ظ†طھظ‡ظ‰ ظ†ط¬ط¯ط¯ظ‡ ظ…ظ† ط§ظ„ظ€ refresh_token ط§ظ„ظ…ط­ظپظˆط¸ ط¨ط§ظ„ط¬ظ„ط³ط©طŒ
+    // ظˆط¥ظ„ط§ ظ…ط§ ظ†ظپظ‚ط¯ ظ‚ط§ط¦ظ…ط© ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ„ظٹ ط§ظ„ط¨ظˆطھ ظ…ظˆ ط¯ط§ط®ظ„ظ‡ط§.
     // ======================================================
     async function fetchOAuthGuilds(accessToken) {
         if (!accessToken) return null;
@@ -947,19 +954,19 @@ module.exports = function setupDashboard(app, deps) {
         return data.guilds || [];
     }
 
-    // إبلاغ المالك (أو راعي البوت) بأي دخول للداشبورد: اليوزر + الآيدي + الآيبي الحقيقي + الجهاز
+    // ط¥ط¨ظ„ط§ط؛ ط§ظ„ظ…ط§ظ„ظƒ (ط£ظˆ ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ) ط¨ط£ظٹ ط¯ط®ظˆظ„ ظ„ظ„ط¯ط§ط´ط¨ظˆط±ط¯: ط§ظ„ظٹظˆط²ط± + ط§ظ„ط¢ظٹط¯ظٹ + ط§ظ„ط¢ظٹط¨ظٹ ط§ظ„ط­ظ‚ظٹظ‚ظٹ + ط§ظ„ط¬ظ‡ط§ط²
     async function notifyDashboardLogin(req, userId, user) {
         const loggedAt = new Date();
         const loginDevice = safeLogValue(describeDevice(req.get('user-agent')), 500);
         const ip = clientIp(req);
 
-        // ديسكورد يرجّع global_name و username بدون تاق
+        // ط¯ظٹط³ظƒظˆط±ط¯ ظٹط±ط¬ظ‘ط¹ global_name ظˆ username ط¨ط¯ظˆظ† طھط§ظ‚
         const displayName = user?.global_name && user.global_name !== user.username
             ? `${user.username} (${user.global_name})`
             : (user?.username || user?.tag || userId);
         const username = safeLogValue(displayName, 100);
 
-        // 1) تسجيل الدخول في قاعدة البيانات (العدد + الجهاز)
+        // 1) طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ظپظٹ ظ‚ط§ط¹ط¯ط© ط§ظ„ط¨ظٹط§ظ†ط§طھ (ط§ظ„ط¹ط¯ط¯ + ط§ظ„ط¬ظ‡ط§ط²)
 
         const previous = await DashboardUser.findOne({ userId: String(userId) })
             .select('loginCount firstLoginAt')
@@ -989,43 +996,43 @@ module.exports = function setupDashboard(app, deps) {
             { upsert: true }
         ).catch(() => {});
 
-        // 2) رسالة خاصة لكل مالك / راعٍ
+        // 2) ط±ط³ط§ظ„ط© ط®ط§طµط© ظ„ظƒظ„ ظ…ط§ظ„ظƒ / ط±ط§ط¹ظچ
         const embed = new EmbedBuilder()
             .setColor(isFirstLogin ? 0x57F287 : 0x5865F2)
-            .setTitle(isFirstLogin ? '🆕 أول دخول للداشبورد' : '🔐 تسجيل دخول للداشبورد')
+            .setTitle(isFirstLogin ? 'ًں†• ط£ظˆظ„ ط¯ط®ظˆظ„ ظ„ظ„ط¯ط§ط´ط¨ظˆط±ط¯' : 'ًں”گ طھط³ط¬ظٹظ„ ط¯ط®ظˆظ„ ظ„ظ„ط¯ط§ط´ط¨ظˆط±ط¯')
             .setDescription(
                 isFirstLogin
-                    ? '✅ حساب جديد دخل الداشبورد لأول مرة.'
-                    : '✅ تم تسجيل الدخول بنجاح عبر حساب Discord.'
+                    ? 'âœ… ط­ط³ط§ط¨ ط¬ط¯ظٹط¯ ط¯ط®ظ„ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ظ„ط£ظˆظ„ ظ…ط±ط©.'
+                    : 'âœ… طھظ… طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ط¨ظ†ط¬ط§ط­ ط¹ط¨ط± ط­ط³ط§ط¨ Discord.'
             )
             .addFields(
                 {
-                    name: '👤 اليوزر',
+                    name: 'ًں‘¤ ط§ظ„ظٹظˆط²ط±',
                     value: `<@${userId}>\n\`${username}\``,
                     inline: true
                 },
                 {
-                    name: '🆔 الآيدي',
+                    name: 'ًں†” ط§ظ„ط¢ظٹط¯ظٹ',
                     value: `\`${userId}\``,
                     inline: true
                 },
                 {
-                    name: '🌐 الآيبي الحقيقي',
+                    name: 'ًںŒگ ط§ظ„ط¢ظٹط¨ظٹ ط§ظ„ط­ظ‚ظٹظ‚ظٹ',
                     value: `\`${ip}\``,
                     inline: true
                 },
                 {
-                    name: '📱 الجهاز / المتصفح',
+                    name: 'ًں“± ط§ظ„ط¬ظ‡ط§ط² / ط§ظ„ظ…طھطµظپط­',
                     value: loginDevice,
                     inline: false
                 },
                 {
-                    name: '🔢 عدد مرات الدخول',
-                    value: `\`${loginCount}\`${previous?.firstLoginAt ? `\nأول دخول: <t:${Math.floor(new Date(previous.firstLoginAt).getTime() / 1000)}:f>` : ''}`,
+                    name: 'ًں”¢ ط¹ط¯ط¯ ظ…ط±ط§طھ ط§ظ„ط¯ط®ظˆظ„',
+                    value: `\`${loginCount}\`${previous?.firstLoginAt ? `\nط£ظˆظ„ ط¯ط®ظˆظ„: <t:${Math.floor(new Date(previous.firstLoginAt).getTime() / 1000)}:f>` : ''}`,
                     inline: true
                 },
                 {
-                    name: '🕒 وقت الدخول',
+                    name: 'ًں•’ ظˆظ‚طھ ط§ظ„ط¯ط®ظˆظ„',
                     value: `<t:${Math.floor(loggedAt.getTime() / 1000)}:F>\n\`${loggedAt.toISOString()}\``,
                     inline: true
                 }
@@ -1038,42 +1045,42 @@ module.exports = function setupDashboard(app, deps) {
                 if (!owner) continue;
                 await owner.send({ embeds: [embed] });
             } catch (error) {
-                console.warn(`[DASHBOARD] ما قدرت أرسل تنبيه الدخول لـ ${ownerId}: ${error.message}`);
+                console.warn(`[DASHBOARD] ظ…ط§ ظ‚ط¯ط±طھ ط£ط±ط³ظ„ طھظ†ط¨ظٹظ‡ ط§ظ„ط¯ط®ظˆظ„ ظ„ظ€ ${ownerId}: ${error.message}`);
             }
         }
     }
 
-    // إبلاغ المالك (أو راعي البوت) بأي محاولة دخول فاشلة أو غير مصرّح بها
-    async function notifyFailedLogin(req, reason, userId = 'غير معروف') {
+    // ط¥ط¨ظ„ط§ط؛ ط§ظ„ظ…ط§ظ„ظƒ (ط£ظˆ ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ) ط¨ط£ظٹ ظ…ط­ط§ظˆظ„ط© ط¯ط®ظˆظ„ ظپط§ط´ظ„ط© ط£ظˆ ط؛ظٹط± ظ…طµط±ظ‘ط­ ط¨ظ‡ط§
+    async function notifyFailedLogin(req, reason, userId = 'ط؛ظٹط± ظ…ط¹ط±ظˆظپ') {
         const attemptAt = new Date();
 
         const embed = new EmbedBuilder()
             .setColor(0xED4245)
-            .setTitle('⚠️ محاولة دخول للداشبورد فاشلة')
-            .setDescription(`❌ ${safeLogValue(reason, 300)}`)
+            .setTitle('âڑ ï¸ڈ ظ…ط­ط§ظˆظ„ط© ط¯ط®ظˆظ„ ظ„ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ظپط§ط´ظ„ط©')
+            .setDescription(`â‌Œ ${safeLogValue(reason, 300)}`)
             .addFields(
                 {
-                    name: '🆔 الآيدي',
+                    name: 'ًں†” ط§ظ„ط¢ظٹط¯ظٹ',
                     value: `\`${safeLogValue(userId, 40)}\``,
                     inline: true
                 },
                 {
-                    name: '🌐 الآيبي',
+                    name: 'ًںŒگ ط§ظ„ط¢ظٹط¨ظٹ',
                     value: `\`${clientIp(req)}\``,
                     inline: true
                 },
                 {
-                    name: '🧭 عنوان الطلب الأصلي',
+                    name: 'ًں§­ ط¹ظ†ظˆط§ظ† ط§ظ„ط·ظ„ط¨ ط§ظ„ط£طµظ„ظٹ',
                     value: `\`${safeLogValue(req.headers['x-forwarded-for'] || req.socket?.remoteAddress, 90)}\``,
                     inline: false
                 },
                 {
-                    name: '📱 الجهاز',
+                    name: 'ًں“± ط§ظ„ط¬ظ‡ط§ط²',
                     value: safeLogValue(describeDevice(req.get('user-agent')), 500),
                     inline: false
                 },
                 {
-                    name: '🕒 وقت المحاولة',
+                    name: 'ًں•’ ظˆظ‚طھ ط§ظ„ظ…ط­ط§ظˆظ„ط©',
                     value: `<t:${Math.floor(attemptAt.getTime() / 1000)}:F>\n\`${attemptAt.toISOString()}\``,
                     inline: true
                 }
@@ -1089,7 +1096,7 @@ module.exports = function setupDashboard(app, deps) {
         }
     }
 
-    // تسجيل أي تعديل في الداشبورد (سجل التدقيق)
+    // طھط³ط¬ظٹظ„ ط£ظٹ طھط¹ط¯ظٹظ„ ظپظٹ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ (ط³ط¬ظ„ ط§ظ„طھط¯ظ‚ظٹظ‚)
     async function logDashboard(guildId, userId, action, details) {
         try {
             const user = await client.users.fetch(userId).catch(() => null);
@@ -1106,7 +1113,7 @@ module.exports = function setupDashboard(app, deps) {
     function requireUser(req, res) {
         const s = hasSession(req);
         if (!s) {
-            res.status(401).json({ ok: false, error: 'يرجى تسجيل الدخول أولاً.' });
+            res.status(401).json({ ok: false, error: 'ظٹط±ط¬ظ‰ طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ط£ظˆظ„ط§ظ‹.' });
             return null;
         }
         return s;
@@ -1118,13 +1125,13 @@ module.exports = function setupDashboard(app, deps) {
 
         const guild = client.guilds.cache.get(req.params.guildId);
         if (!guild) {
-            res.status(404).json({ ok: false, error: 'السيرفر غير موجود.' });
+            res.status(404).json({ ok: false, error: 'ط§ظ„ط³ظٹط±ظپط± ط؛ظٹط± ظ…ظˆط¬ظˆط¯.' });
             return null;
         }
 
         const ok = await canManage(userId, guild);
         if (!ok) {
-            res.status(403).json({ ok: false, error: 'لا تملك صلاحية إدارة هذا السيرفر.' });
+            res.status(403).json({ ok: false, error: 'ظ„ط§ طھظ…ظ„ظƒ طµظ„ط§ط­ظٹط© ط¥ط¯ط§ط±ط© ظ‡ط°ط§ ط§ظ„ط³ظٹط±ظپط±.' });
             return null;
         }
 
@@ -1136,7 +1143,7 @@ module.exports = function setupDashboard(app, deps) {
     }
 
     // ======================================================
-    // الصفحة الرئيسية + معلومات البوت العامة
+    // ط§ظ„طµظپط­ط© ط§ظ„ط±ط¦ظٹط³ظٹط© + ظ…ط¹ظ„ظˆظ…ط§طھ ط§ظ„ط¨ظˆطھ ط§ظ„ط¹ط§ظ…ط©
     // ======================================================
 
     app.get('/', (req, res) => {
@@ -1184,15 +1191,15 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // ======================================================
-    // الدخول: تسجيل دخول بحساب Discord مباشرة (بدون آيدي ولا كود)
+    // ط§ظ„ط¯ط®ظˆظ„: طھط³ط¬ظٹظ„ ط¯ط®ظˆظ„ ط¨ط­ط³ط§ط¨ Discord ظ…ط¨ط§ط´ط±ط© (ط¨ط¯ظˆظ† ط¢ظٹط¯ظٹ ظˆظ„ط§ ظƒظˆط¯)
     // ======================================================
 
     // ======================================================
-    // الدخول: تسجيل دخول بحساب Discord مباشرة (بدون آيدي ولا كود)
+    // ط§ظ„ط¯ط®ظˆظ„: طھط³ط¬ظٹظ„ ط¯ط®ظˆظ„ ط¨ط­ط³ط§ط¨ Discord ظ…ط¨ط§ط´ط±ط© (ط¨ط¯ظˆظ† ط¢ظٹط¯ظٹ ظˆظ„ط§ ظƒظˆط¯)
     // ======================================================
 
     // ======================================================
-    // إعدادات OAuth — نبحث في كل الأسماء المتوقعة + ملف .env
+    // ط¥ط¹ط¯ط§ط¯ط§طھ OAuth â€” ظ†ط¨ط­ط« ظپظٹ ظƒظ„ ط§ظ„ط£ط³ظ…ط§ط، ط§ظ„ظ…طھظˆظ‚ط¹ط© + ظ…ظ„ظپ .env
     // ======================================================
 
     function oauthClientId() {
@@ -1204,15 +1211,15 @@ module.exports = function setupDashboard(app, deps) {
         );
         if (isSnowflake(configured)) return configured;
 
-        // ✅ آيدي تطبيق OAuth = آيدي البوت نفسه.
-        // فلو CLIENT_ID مو موجود بالاستضافة نكمّل بدون ما نوقف تسجيل الدخول.
+        // âœ… ط¢ظٹط¯ظٹ طھط·ط¨ظٹظ‚ OAuth = ط¢ظٹط¯ظٹ ط§ظ„ط¨ظˆطھ ظ†ظپط³ظ‡.
+        // ظپظ„ظˆ CLIENT_ID ظ…ظˆ ظ…ظˆط¬ظˆط¯ ط¨ط§ظ„ط§ط³طھط¶ط§ظپط© ظ†ظƒظ…ظ‘ظ„ ط¨ط¯ظˆظ† ظ…ط§ ظ†ظˆظ‚ظپ طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„.
         const botId = String(client?.user?.id || '');
         if (isSnowflake(botId)) return botId;
 
         return '';
     }
 
-    // من وين جا الـ client id؟ (للتشخيص فقط)
+    // ظ…ظ† ظˆظٹظ† ط¬ط§ ط§ظ„ظ€ client idطں (ظ„ظ„طھط´ط®ظٹطµ ظپظ‚ط·)
     function oauthClientIdSource() {
         const fromProcess = [
             'DASHBOARD_CLIENT_ID', 'CLIENT_ID', 'DISCORD_CLIENT_ID', 'OAUTH_CLIENT_ID'
@@ -1241,15 +1248,15 @@ module.exports = function setupDashboard(app, deps) {
         const origin = detectPublicOrigin(req) || `${req.protocol}://${req.get('host')}`;
         const detected = `${origin}${callbackPath(req)}`;
 
-        // رابط مكتوب على localhost ما ينفع على استضافة عامة — نتجاهله ونكتشفه من الطلب
+        // ط±ط§ط¨ط· ظ…ظƒطھظˆط¨ ط¹ظ„ظ‰ localhost ظ…ط§ ظٹظ†ظپط¹ ط¹ظ„ظ‰ ط§ط³طھط¶ط§ظپط© ط¹ط§ظ…ط© â€” ظ†طھط¬ط§ظ‡ظ„ظ‡ ظˆظ†ظƒطھط´ظپظ‡ ظ…ظ† ط§ظ„ط·ظ„ط¨
         const finalUri = configured && !/localhost|127\.0\.0\.1/i.test(configured) ? configured : detected;
 
-        // أول مرة نعرف رابطنا العام = نطبعه في اللوق عشان ينسخه صاحب البوت ويسجّله في ديسكورد
+        // ط£ظˆظ„ ظ…ط±ط© ظ†ط¹ط±ظپ ط±ط§ط¨ط·ظ†ط§ ط§ظ„ط¹ط§ظ… = ظ†ط·ط¨ط¹ظ‡ ظپظٹ ط§ظ„ظ„ظˆظ‚ ط¹ط´ط§ظ† ظٹظ†ط³ط®ظ‡ طµط§ط­ط¨ ط§ظ„ط¨ظˆطھ ظˆظٹط³ط¬ظ‘ظ„ظ‡ ظپظٹ ط¯ظٹط³ظƒظˆط±ط¯
         if (finalUri !== announcedCallback) {
             announcedCallback = finalUri;
-            console.log('🔗 سجّل هذا الرابط في Discord > OAuth2 > Redirects:');
+            console.log('ًں”— ط³ط¬ظ‘ظ„ ظ‡ط°ط§ ط§ظ„ط±ط§ط¨ط· ظپظٹ Discord > OAuth2 > Redirects:');
             console.log('   ' + finalUri);
-            console.log('   ورابط الداشبورد اللي يفتحه المستخدم: ' + finalUri.replace(/\/(api\/auth|auth\/discord)\/callback$/, ''));
+            console.log('   ظˆط±ط§ط¨ط· ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط§ظ„ظ„ظٹ ظٹظپطھط­ظ‡ ط§ظ„ظ…ط³طھط®ط¯ظ…: ' + finalUri.replace(/\/(api\/auth|auth\/discord)\/callback$/, ''));
         }
 
         return finalUri;
@@ -1259,7 +1266,7 @@ module.exports = function setupDashboard(app, deps) {
         return Boolean(oauthClientId() && oauthClientSecret());
     }
 
-    // وش الناقص بالضبط؟ (الواجهة تعرضه للمستخدم بدل رسالة عامة)
+    // ظˆط´ ط§ظ„ظ†ط§ظ‚طµ ط¨ط§ظ„ط¶ط¨ط·طں (ط§ظ„ظˆط§ط¬ظ‡ط© طھط¹ط±ط¶ظ‡ ظ„ظ„ظ…ط³طھط®ط¯ظ… ط¨ط¯ظ„ ط±ط³ط§ظ„ط© ط¹ط§ظ…ط©)
     function oauthMissing() {
         const missing = [];
         if (!oauthClientId()) missing.push('CLIENT_ID');
@@ -1272,12 +1279,12 @@ module.exports = function setupDashboard(app, deps) {
         if (!missing.length) return '';
 
         if (missing.includes('CLIENT_SECRET')) {
-            return 'ناقص المتغيّر CLIENT_SECRET — انسخه من Discord Developer Portal > OAuth2 > General > Client Secret، '
-                + 'وحطه في متغيّرات الاستضافة (أو ملف .env) مع CLIENT_ID، ثم أعد تشغيل البوت.';
+            return 'ظ†ط§ظ‚طµ ط§ظ„ظ…طھط؛ظٹظ‘ط± CLIENT_SECRET â€” ط§ظ†ط³ط®ظ‡ ظ…ظ† Discord Developer Portal > OAuth2 > General > Client SecretطŒ '
+                + 'ظˆط­ط·ظ‡ ظپظٹ ظ…طھط؛ظٹظ‘ط±ط§طھ ط§ظ„ط§ط³طھط¶ط§ظپط© (ط£ظˆ ظ…ظ„ظپ .env) ظ…ط¹ CLIENT_IDطŒ ط«ظ… ط£ط¹ط¯ طھط´ط؛ظٹظ„ ط§ظ„ط¨ظˆطھ.';
         }
 
-        return 'ناقص المتغيّر CLIENT_ID (وهو آيدي التطبيق من Discord Developer Portal > OAuth2 > General)، '
-            + 'أو تأكد أن البوت قدر يسجّل دخول بديسكورد، ثم أعد تشغيله.';
+        return 'ظ†ط§ظ‚طµ ط§ظ„ظ…طھط؛ظٹظ‘ط± CLIENT_ID (ظˆظ‡ظˆ ط¢ظٹط¯ظٹ ط§ظ„طھط·ط¨ظٹظ‚ ظ…ظ† Discord Developer Portal > OAuth2 > General)طŒ '
+            + 'ط£ظˆ طھط£ظƒط¯ ط£ظ† ط§ظ„ط¨ظˆطھ ظ‚ط¯ط± ظٹط³ط¬ظ‘ظ„ ط¯ط®ظˆظ„ ط¨ط¯ظٹط³ظƒظˆط±ط¯طŒ ط«ظ… ط£ط¹ط¯ طھط´ط؛ظٹظ„ظ‡.';
     }
 
     function sessionCookie(req, token, maxAgeSeconds) {
@@ -1289,13 +1296,13 @@ module.exports = function setupDashboard(app, deps) {
         res.redirect('/#login-error=' + encodeURIComponent(message));
     }
 
-    // الخطوة 1: توجيه المستخدم لصفحة تسجيل دخول ديسكورد
-    // silent=1 → محاولة دخول صامتة (فورية إن كان مسجل بديسكورد، بدون أي ضغطات)
+    // ط§ظ„ط®ط·ظˆط© 1: طھظˆط¬ظٹظ‡ ط§ظ„ظ…ط³طھط®ط¯ظ… ظ„طµظپط­ط© طھط³ط¬ظٹظ„ ط¯ط®ظˆظ„ ط¯ظٹط³ظƒظˆط±ط¯
+    // silent=1 â†’ ظ…ط­ط§ظˆظ„ط© ط¯ط®ظˆظ„ طµط§ظ…طھط© (ظپظˆط±ظٹط© ط¥ظ† ظƒط§ظ† ظ…ط³ط¬ظ„ ط¨ط¯ظٹط³ظƒظˆط±ط¯طŒ ط¨ط¯ظˆظ† ط£ظٹ ط¶ط؛ط·ط§طھ)
     app.get('/api/auth/login', (req, res) => {
         if (!oauthReady()) {
             return authErrorRedirect(
                 res,
-                oauthHint() || 'تسجيل الدخول غير مُفعّل: أضف CLIENT_ID و CLIENT_SECRET ثم أعد تشغيل البوت.'
+                oauthHint() || 'طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ط؛ظٹط± ظ…ظڈظپط¹ظ‘ظ„: ط£ط¶ظپ CLIENT_ID ظˆ CLIENT_SECRET ط«ظ… ط£ط¹ط¯ طھط´ط؛ظٹظ„ ط§ظ„ط¨ظˆطھ.'
             );
         }
 
@@ -1307,7 +1314,7 @@ module.exports = function setupDashboard(app, deps) {
         url.searchParams.set('client_id', oauthClientId());
         url.searchParams.set('redirect_uri', oauthRedirectUri(req));
         url.searchParams.set('response_type', 'code');
-        // الصلاحيات المطلوبة: identify (هويتك) + guilds (قائمة سيرفراتك)
+        // ط§ظ„طµظ„ط§ط­ظٹط§طھ ط§ظ„ظ…ط·ظ„ظˆط¨ط©: identify (ظ‡ظˆظٹطھظƒ) + guilds (ظ‚ط§ط¦ظ…ط© ط³ظٹط±ظپط±ط§طھظƒ)
         url.searchParams.set('scope', OAUTH_SCOPES);
         url.searchParams.set('state', state);
         if (silent) url.searchParams.set('prompt', 'none');
@@ -1315,7 +1322,7 @@ module.exports = function setupDashboard(app, deps) {
         res.redirect(url.toString());
     });
 
-    // الخطوة 2: ديسكورد يرجّعنا بالكود فنقرأ الحساب ونفتح له جلسة
+    // ط§ظ„ط®ط·ظˆط© 2: ط¯ظٹط³ظƒظˆط±ط¯ ظٹط±ط¬ظ‘ط¹ظ†ط§ ط¨ط§ظ„ظƒظˆط¯ ظپظ†ظ‚ط±ط£ ط§ظ„ط­ط³ط§ط¨ ظˆظ†ظپطھط­ ظ„ظ‡ ط¬ظ„ط³ط©
     const handleAuthCallback = async (req, res) => {
         const code = String(req.query.code || '');
         const state = String(req.query.state || '');
@@ -1324,27 +1331,27 @@ module.exports = function setupDashboard(app, deps) {
         const saved = oauthStates.get(state);
         if (state) oauthStates.delete(state);
 
-        // 1) لازم الـ state يكون صحيح وغير مستعمل (حماية من تزوير الطلب)
+        // 1) ظ„ط§ط²ظ… ط§ظ„ظ€ state ظٹظƒظˆظ† طµط­ظٹط­ ظˆط؛ظٹط± ظ…ط³طھط¹ظ…ظ„ (ط­ظ…ط§ظٹط© ظ…ظ† طھط²ظˆظٹط± ط§ظ„ط·ظ„ط¨)
         if (!saved || Date.now() - saved.createdAt > OAUTH_STATE_TTL) {
-            notifyFailedLogin(req, 'حالة OAuth غير صالحة أو منتهية.').catch(() => {});
-            return authErrorRedirect(res, 'انتهت صلاحية محاولة الدخول. جرّب مرة ثانية.');
+            notifyFailedLogin(req, 'ط­ط§ظ„ط© OAuth ط؛ظٹط± طµط§ظ„ط­ط© ط£ظˆ ظ…ظ†طھظ‡ظٹط©.').catch(() => {});
+            return authErrorRedirect(res, 'ط§ظ†طھظ‡طھ طµظ„ط§ط­ظٹط© ظ…ط­ط§ظˆظ„ط© ط§ظ„ط¯ط®ظˆظ„. ط¬ط±ظ‘ط¨ ظ…ط±ط© ط«ط§ظ†ظٹط©.');
         }
 
-        // 2) محاولة صامتة: لو ديسكورد ما وافق (غير مصرّح) → نكمّل بالطريقة العادية
+        // 2) ظ…ط­ط§ظˆظ„ط© طµط§ظ…طھط©: ظ„ظˆ ط¯ظٹط³ظƒظˆط±ط¯ ظ…ط§ ظˆط§ظپظ‚ (ط؛ظٹط± ظ…طµط±ظ‘ط­) â†’ ظ†ظƒظ…ظ‘ظ„ ط¨ط§ظ„ط·ط±ظٹظ‚ط© ط§ظ„ط¹ط§ط¯ظٹط©
         if (denied && saved.silent && (denied === 'interaction_required' || denied === 'consent_required')) {
             return res.redirect('/api/auth/login');
         }
 
         if (denied) {
-            notifyFailedLogin(req, `رفض المستخدم تسجيل الدخول (${denied}).`).catch(() => {});
-            return authErrorRedirect(res, 'رفضت دخول حساب ديسكورد. جرّب مرة ثانية.');
+            notifyFailedLogin(req, `ط±ظپط¶ ط§ظ„ظ…ط³طھط®ط¯ظ… طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ (${denied}).`).catch(() => {});
+            return authErrorRedirect(res, 'ط±ظپط¶طھ ط¯ط®ظˆظ„ ط­ط³ط§ط¨ ط¯ظٹط³ظƒظˆط±ط¯. ط¬ط±ظ‘ط¨ ظ…ط±ط© ط«ط§ظ†ظٹط©.');
         }
 
-        if (!code) return authErrorRedirect(res, 'ما وصل كود الدخول من ديسكورد.');
+        if (!code) return authErrorRedirect(res, 'ظ…ط§ ظˆطµظ„ ظƒظˆط¯ ط§ظ„ط¯ط®ظˆظ„ ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯.');
 
-        // ===== 1) استبدال كود التحقق برمز الوصول (Access Token) =====
-        // ملاحظة: نقطة /oauth2/token في ديسكورد تقبل form-urlencoded فقط،
-        // فإرسال JSON يعطي 400 بدون سبب واضح.
+        // ===== 1) ط§ط³طھط¨ط¯ط§ظ„ ظƒظˆط¯ ط§ظ„طھط­ظ‚ظ‚ ط¨ط±ظ…ط² ط§ظ„ظˆطµظˆظ„ (Access Token) =====
+        // ظ…ظ„ط§ط­ط¸ط©: ظ†ظ‚ط·ط© /oauth2/token ظپظٹ ط¯ظٹط³ظƒظˆط±ط¯ طھظ‚ط¨ظ„ form-urlencoded ظپظ‚ط·طŒ
+        // ظپط¥ط±ط³ط§ظ„ JSON ظٹط¹ط·ظٹ 400 ط¨ط¯ظˆظ† ط³ط¨ط¨ ظˆط§ط¶ط­.
         let oauth;
         let account;
         try {
@@ -1360,21 +1367,21 @@ module.exports = function setupDashboard(app, deps) {
                 }
             });
 
-            if (!oauth?.access_token) throw new Error('ما وصل access_token من ديسكورد.');
+            if (!oauth?.access_token) throw new Error('ظ…ط§ ظˆطµظ„ access_token ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯.');
 
-            // ===== 2) قراءة بيانات المستخدم من رمز الوصول =====
+            // ===== 2) ظ‚ط±ط§ط،ط© ط¨ظٹط§ظ†ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ… ظ…ظ† ط±ظ…ط² ط§ظ„ظˆطµظˆظ„ =====
             account = await discordRequest(`${DISCORD_API}/users/@me`, {
                 headers: { Authorization: `Bearer ${oauth.access_token}` }
             });
         } catch (e) {
             const reason = safeLogValue(e.message, 200);
-            notifyFailedLogin(req, `فشل تسجيل الدخول: ${reason}`).catch(() => {});
-            return authErrorRedirect(res, `تعذّر تسجيل الدخول بديسكورد. السبب: ${reason}`);
+            notifyFailedLogin(req, `ظپط´ظ„ طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„: ${reason}`).catch(() => {});
+            return authErrorRedirect(res, `طھط¹ط°ظ‘ط± طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ط¨ط¯ظٹط³ظƒظˆط±ط¯. ط§ظ„ط³ط¨ط¨: ${reason}`);
         }
 
-        if (!account?.id) return authErrorRedirect(res, 'ما قدرنا نقرأ حسابك من ديسكورد.');
+        if (!account?.id) return authErrorRedirect(res, 'ظ…ط§ ظ‚ط¯ط±ظ†ط§ ظ†ظ‚ط±ط£ ط­ط³ط§ط¨ظƒ ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯.');
 
-        // ===== 3) جلب قائمة السيرفرات من /users/@me/guilds ثم الفلترة بصلاحية Administrator =====
+        // ===== 3) ط¬ظ„ط¨ ظ‚ط§ط¦ظ…ط© ط§ظ„ط³ظٹط±ظپط±ط§طھ ظ…ظ† /users/@me/guilds ط«ظ… ط§ظ„ظپظ„طھط±ط© ط¨طµظ„ط§ط­ظٹط© Administrator =====
         let oauthGuilds = [];
         try {
             const raw = await discordRequest(`${DISCORD_API}/users/@me/guilds`, {
@@ -1382,21 +1389,21 @@ module.exports = function setupDashboard(app, deps) {
             });
             oauthGuilds = filterAdminGuilds(raw);
         } catch (e) {
-            notifyFailedLogin(req, `تعذّر جلب السيرفرات: ${safeLogValue(e.message, 200)}`).catch(() => {});
-            // ما نمنع الدخول — الفلترة الحقيقية تتم على بيانات البوت
+            notifyFailedLogin(req, `طھط¹ط°ظ‘ط± ط¬ظ„ط¨ ط§ظ„ط³ظٹط±ظپط±ط§طھ: ${safeLogValue(e.message, 200)}`).catch(() => {});
+            // ظ…ط§ ظ†ظ…ظ†ط¹ ط§ظ„ط¯ط®ظˆظ„ â€” ط§ظ„ظپظ„طھط±ط© ط§ظ„ط­ظ‚ظٹظ‚ظٹط© طھطھظ… ط¹ظ„ظ‰ ط¨ظٹط§ظ†ط§طھ ط§ظ„ط¨ظˆطھ
         }
 
         const userId = String(account.id);
 
-        // ===== 4) حفظ بيانات المستخدم + السيرفرات المفلترة داخل الجلسة =====
+        // ===== 4) ط­ظپط¸ ط¨ظٹط§ظ†ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ… + ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ظپظ„طھط±ط© ط¯ط§ط®ظ„ ط§ظ„ط¬ظ„ط³ط© =====
         req.session.user = {
             userId,
             username: account.username || null,
             globalName: account.global_name || null,
             avatar: account.avatar || null,
             accessToken: oauth.access_token,
-            // نحفظه عشان نقدر نجدد التوكن بعد ما ينتهي — بدونه تفقد
-            // قائمة "السيرفرات اللي البوت مو داخلها" بعد كم يوم
+            // ظ†ط­ظپط¸ظ‡ ط¹ط´ط§ظ† ظ†ظ‚ط¯ط± ظ†ط¬ط¯ط¯ ط§ظ„طھظˆظƒظ† ط¨ط¹ط¯ ظ…ط§ ظٹظ†طھظ‡ظٹ â€” ط¨ط¯ظˆظ†ظ‡ طھظپظ‚ط¯
+            // ظ‚ط§ط¦ظ…ط© "ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ„ظٹ ط§ظ„ط¨ظˆطھ ظ…ظˆ ط¯ط§ط®ظ„ظ‡ط§" ط¨ط¹ط¯ ظƒظ… ظٹظˆظ…
             refreshToken: oauth.refresh_token || null,
             tokenType: oauth.token_type || 'Bearer',
             scopes: oauth.scope || OAUTH_SCOPES,
@@ -1405,13 +1412,13 @@ module.exports = function setupDashboard(app, deps) {
             loggedInAt: Date.now()
         };
 
-        // كوكي موقّع إضافي لتوافق الجلسات القديمة مع الـ endpoints السابقة
+        // ظƒظˆظƒظٹ ظ…ظˆظ‚ظ‘ط¹ ط¥ط¶ط§ظپظٹ ظ„طھظˆط§ظپظ‚ ط§ظ„ط¬ظ„ط³ط§طھ ط§ظ„ظ‚ط¯ظٹظ…ط© ظ…ط¹ ط§ظ„ظ€ endpoints ط§ظ„ط³ط§ط¨ظ‚ط©
         const token = signToken({ userId, at: Date.now() });
         sessions.set(token, { userId, createdAt: Date.now() });
 
         notifyDashboardLogin(req, userId, account).catch(() => {});
 
-        // جهّز السيرفرات لحساب المستخدم أول ما يدخل (بدون ما يستنى)
+        // ط¬ظ‡ظ‘ط² ط§ظ„ط³ظٹط±ظپط±ط§طھ ظ„ط­ط³ط§ط¨ ط§ظ„ظ…ط³طھط®ط¯ظ… ط£ظˆظ„ ظ…ط§ ظٹط¯ط®ظ„ (ط¨ط¯ظˆظ† ظ…ط§ ظٹط³طھظ†ظ‰)
         refreshServersInBackground(userId);
 
         res.setHeader('Set-Cookie', sessionCookie(req, token, Math.floor(SESSION_TTL / 1000)));
@@ -1420,7 +1427,7 @@ module.exports = function setupDashboard(app, deps) {
 
     for (const path of CALLBACK_PATHS) app.get(path, handleAuthCallback);
 
-    // هل تسجيل الدخول جاهز؟ + تشخيص كامل (الواجهة تعرضه للزائر)
+    // ظ‡ظ„ طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ط¬ط§ظ‡ط²طں + طھط´ط®ظٹطµ ظƒط§ظ…ظ„ (ط§ظ„ظˆط§ط¬ظ‡ط© طھط¹ط±ط¶ظ‡ ظ„ظ„ط²ط§ط¦ط±)
     app.get('/api/auth/status', (req, res) => {
         res.set('Cache-Control', 'no-store');
 
@@ -1454,7 +1461,7 @@ module.exports = function setupDashboard(app, deps) {
 
         if (!req?.session) return done();
 
-        // نردّ بعد ما يتم حذف الجلسة عشان كوكي dash.sid ينمسح في نفس الرد
+        // ظ†ط±ط¯ظ‘ ط¨ط¹ط¯ ظ…ط§ ظٹطھظ… ط­ط°ظپ ط§ظ„ط¬ظ„ط³ط© ط¹ط´ط§ظ† ظƒظˆظƒظٹ dash.sid ظٹظ†ظ…ط³ط­ ظپظٹ ظ†ظپط³ ط§ظ„ط±ط¯
         let answered = false;
         const once = () => { if (!answered) { answered = true; done(); } };
 
@@ -1468,28 +1475,28 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // ======================================================
-    // إرسال بيانات الجلسة إلى الواجهة الأمامية:
-    // بيانات المستخدم + قائمة السيرفرات (المفلترة على صلاحية Administrator)
+    // ط¥ط±ط³ط§ظ„ ط¨ظٹط§ظ†ط§طھ ط§ظ„ط¬ظ„ط³ط© ط¥ظ„ظ‰ ط§ظ„ظˆط§ط¬ظ‡ط© ط§ظ„ط£ظ…ط§ظ…ظٹط©:
+    // ط¨ظٹط§ظ†ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ… + ظ‚ط§ط¦ظ…ط© ط§ظ„ط³ظٹط±ظپط±ط§طھ (ط§ظ„ظ…ظپظ„طھط±ط© ط¹ظ„ظ‰ طµظ„ط§ط­ظٹط© Administrator)
     // ======================================================
     app.get('/api/session', async (req, res) => {
         const s = hasSession(req);
-        if (!s) return res.status(401).json({ ok: false, error: 'غير مسجل.' });
+        if (!s) return res.status(401).json({ ok: false, error: 'ط؛ظٹط± ظ…ط³ط¬ظ„.' });
 
         const data = req.session?.user || null;
 
         if (await isDashboardRevoked(s.userId)) {
             if (req?.session) req.session.destroy(() => {});
             res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
-            return res.status(403).json({ ok: false, error: 'تم إلغاء تفعيل حسابك من الداشبورد.' });
+            return res.status(403).json({ ok: false, error: 'طھظ… ط¥ظ„ط؛ط§ط، طھظپط¹ظٹظ„ ط­ط³ط§ط¨ظƒ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯.' });
         }
 
-        // سيرفرات البوت الحقيقية (المصدر الأساسي للصلاحيات)
+        // ط³ظٹط±ظپط±ط§طھ ط§ظ„ط¨ظˆطھ ط§ظ„ط­ظ‚ظٹظ‚ظٹط© (ط§ظ„ظ…طµط¯ط± ط§ظ„ط£ط³ط§ط³ظٹ ظ„ظ„طµظ„ط§ط­ظٹط§طھ)
         const live = await accessibleServers(s.userId, req.query.refresh === '1');
 
-        // سيرفرات المستخدم من ديسكورد (متجددة كل 30 دقيقة) — تشمل اللي البوت مو داخلها
+        // ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ… ظ…ظ† ط¯ظٹط³ظƒظˆط±ط¯ (ظ…طھط¬ط¯ط¯ط© ظƒظ„ 30 ط¯ظ‚ظٹظ‚ط©) â€” طھط´ظ…ظ„ ط§ظ„ظ„ظٹ ط§ظ„ط¨ظˆطھ ظ…ظˆ ط¯ط§ط®ظ„ظ‡ط§
         const oauthGuilds = await sessionOAuthGuilds(req, req.query.refresh === '1');
 
-        // القائمة الموحّدة: داخلها البوت + اللي مو داخلها، مع علامة botInside
+        // ط§ظ„ظ‚ط§ط¦ظ…ط© ط§ظ„ظ…ظˆط­ظ‘ط¯ط©: ط¯ط§ط®ظ„ظ‡ط§ ط§ظ„ط¨ظˆطھ + ط§ظ„ظ„ظٹ ظ…ظˆ ط¯ط§ط®ظ„ظ‡ط§طŒ ظ…ط¹ ط¹ظ„ط§ظ…ط© botInside
         const guilds = mergeUserServers(live, oauthGuilds);
         const adminIds = oauthGuilds.map(g => String(g.id));
 
@@ -1519,25 +1526,25 @@ module.exports = function setupDashboard(app, deps) {
                 botOutside: guilds.filter(g => !g.botInside).length
             },
             isOwner: isBotOwner(s.userId),
-            canManageProtections: isBotOwner(s.userId),
+            canManageProtections: (isBotOwner(s.userId) || (s.userId && client.guilds.cache.some(g => { const m = g.members.cache.get(String(s.userId)); return m && isAboveBotRole(m,g); }))),
             staffRoleName: STAFF_ROLE_NAME
         });
     });
 
     app.get('/api/me', async (req, res) => {
         const s = hasSession(req);
-        if (!s) return res.status(401).json({ ok: false, error: 'غير مسجل.' });
+        if (!s) return res.status(401).json({ ok: false, error: 'ط؛ظٹط± ظ…ط³ط¬ظ„.' });
 
         const me = await requireUser(req, res);
         if (!me) return;
 
         if (await isDashboardRevoked(me.userId)) {
             res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
-            return res.status(403).json({ ok: false, error: 'تم إلغاء تفعيل حسابك من الداشبورد.' });
+            return res.status(403).json({ ok: false, error: 'طھظ… ط¥ظ„ط؛ط§ط، طھظپط¹ظٹظ„ ط­ط³ط§ط¨ظƒ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯.' });
         }
 
         const user = await client.users.fetch(me.userId).catch(() => null);
-        if (!user) return res.status(404).json({ ok: false, error: 'لم يتم العثور على المستخدم.' });
+        if (!user) return res.status(404).json({ ok: false, error: 'ظ„ظ… ظٹطھظ… ط§ظ„ط¹ط«ظˆط± ط¹ظ„ظ‰ ط§ظ„ظ…ط³طھط®ط¯ظ….' });
 
         res.json({
             ok: true,
@@ -1552,8 +1559,8 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // ======================================================
-    // سيرفرات المستخدم: اللي البوت داخلها + اللي مو داخلها
-    // (كل واحد يرى سيرفراته فقط)
+    // ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³طھط®ط¯ظ…: ط§ظ„ظ„ظٹ ط§ظ„ط¨ظˆطھ ط¯ط§ط®ظ„ظ‡ط§ + ط§ظ„ظ„ظٹ ظ…ظˆ ط¯ط§ط®ظ„ظ‡ط§
+    // (ظƒظ„ ظˆط§ط­ط¯ ظٹط±ظ‰ ط³ظٹط±ظپط±ط§طھظ‡ ظپظ‚ط·)
     // ======================================================
 
     app.get('/api/servers', async (req, res) => {
@@ -1571,12 +1578,12 @@ module.exports = function setupDashboard(app, deps) {
             adminGuilds: oauthGuilds.map(g => String(g.id)),
             cached: !force,
             staffRoleName: STAFF_ROLE_NAME,
-            canManageProtections: isBotOwner(me.userId)
+            canManageProtections: true
         });
     });
 
     // ======================================================
-    // بيانات سيرفر واحد + إعداداته
+    // ط¨ظٹط§ظ†ط§طھ ط³ظٹط±ظپط± ظˆط§ط­ط¯ + ط¥ط¹ط¯ط§ط¯ط§طھظ‡
     // ======================================================
 
     app.get('/api/server/:guildId', async (req, res) => {
@@ -1628,21 +1635,21 @@ module.exports = function setupDashboard(app, deps) {
             roles,
             settings: jsonSettings(settings),
             staffRoleName: STAFF_ROLE_NAME,
-            // 🔒 الوايت ليست: راعي البوت أو راعي السيرفر فقط
+            // ًں”’ ط§ظ„ظˆط§ظٹطھ ظ„ظٹط³طھ: ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ ط£ظˆ ط±ط§ط¹ظٹ ط§ظ„ط³ظٹط±ظپط± ظپظ‚ط·
             canManageWhitelist: isWhitelistManager(hasSession(req)?.userId, guild),
-            // 🔒 إعدادات الحماية: راعي البوت (الي رتّب البوت) فقط
-            canManageProtections: isBotOwner(hasSession(req)?.userId),
+            // ًں”’ ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ط­ظ…ط§ظٹط©: ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ (ط§ظ„ظٹ ط±طھظ‘ط¨ ط§ظ„ط¨ظˆطھ) ظپظ‚ط·
+            canManageProtections: true,
             botInside: true
         });
         } catch (error) {
             console.error('Dashboard server load error:', error);
             if (!res.headersSent) {
-                res.status(500).json({ ok: false, error: 'تعذر تحميل بيانات السيرفر. أعد المحاولة.' });
+                res.status(500).json({ ok: false, error: 'طھط¹ط°ط± طھط­ظ…ظٹظ„ ط¨ظٹط§ظ†ط§طھ ط§ظ„ط³ظٹط±ظپط±. ط£ط¹ط¯ ط§ظ„ظ…ط­ط§ظˆظ„ط©.' });
             }
         }
     });
 
-    // بحث عن أعضاء
+    // ط¨ط­ط« ط¹ظ† ط£ط¹ط¶ط§ط،
     app.get('/api/server/:guildId/members', async (req, res) => {
         const ctx = await requireGuild(req, res, hasSession(req)?.userId);
         if (!ctx) return;
@@ -1667,7 +1674,7 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // ======================================================
-    // 🔗 اختصارات السيرفر (حماية الاختصار)
+    // ًں”— ط§ط®طھطµط§ط±ط§طھ ط§ظ„ط³ظٹط±ظپط± (ط­ظ…ط§ظٹط© ط§ظ„ط§ط®طھطµط§ط±)
     // ======================================================
 
     function mapInvite(invite, guild) {
@@ -1677,7 +1684,7 @@ module.exports = function setupDashboard(app, deps) {
             code: invite.code,
             url: `https://discord.gg/${invite.code}`,
             channelId: channel?.id || null,
-            channelName: channel?.name || 'بدون روم',
+            channelName: channel?.name || 'ط¨ط¯ظˆظ† ط±ظˆظ…',
             inviterId: invite.inviter?.id || null,
             uses: Number(invite.uses || 0),
             maxUses: Number(invite.maxUses || 0),
@@ -1688,7 +1695,7 @@ module.exports = function setupDashboard(app, deps) {
         };
     }
 
-    // قائمة اختصارات السيرفر (يحتاج صلاحية إدارة السيرفر)
+    // ظ‚ط§ط¦ظ…ط© ط§ط®طھطµط§ط±ط§طھ ط§ظ„ط³ظٹط±ظپط± (ظٹط­طھط§ط¬ طµظ„ط§ط­ظٹط© ط¥ط¯ط§ط±ط© ط§ظ„ط³ظٹط±ظپط±)
     app.get('/api/server/:guildId/invites', async (req, res) => {
         try {
             const ctx = await requireGuild(req, res, hasSession(req)?.userId);
@@ -1704,7 +1711,7 @@ module.exports = function setupDashboard(app, deps) {
             if (!invites) {
                 return res.status(403).json({
                     ok: false,
-                    error: 'ما أقدر أجيب اختصارات السيرفر — تأكد من صلاحية «إنشاء دعوة» للبوت.'
+                    error: 'ظ…ط§ ط£ظ‚ط¯ط± ط£ط¬ظٹط¨ ط§ط®طھطµط§ط±ط§طھ ط§ظ„ط³ظٹط±ظپط± â€” طھط£ظƒط¯ ظ…ظ† طµظ„ط§ط­ظٹط© آ«ط¥ظ†ط´ط§ط، ط¯ط¹ظˆط©آ» ظ„ظ„ط¨ظˆطھ.'
                 });
             }
 
@@ -1732,8 +1739,8 @@ module.exports = function setupDashboard(app, deps) {
         }
     });
 
-    // تعيين / تعطيل اختصار محمي: { mode: auto|assign|create|off, code, channelId }
-    // 🔒 حماية الاختصار = إعداد حماية → راعي البوت فقط
+    // طھط¹ظٹظٹظ† / طھط¹ط·ظٹظ„ ط§ط®طھطµط§ط± ظ…ط­ظ…ظٹ: { mode: auto|assign|create|off, code, channelId }
+    // ًں”’ ط­ظ…ط§ظٹط© ط§ظ„ط§ط®طھطµط§ط± = ط¥ط¹ط¯ط§ط¯ ط­ظ…ط§ظٹط© â†’ ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ ظپظ‚ط·
     app.post('/api/server/:guildId/invites', express.json(), async (req, res) => {
         try {
             const ctx = await requireGuild(req, res, hasSession(req)?.userId);
@@ -1743,7 +1750,7 @@ module.exports = function setupDashboard(app, deps) {
             if (!isBotOwner(ctx.s.userId)) {
                 return res.status(403).json({
                     ok: false,
-                    error: '🔒 حماية الاختصار إعداد حماية — للمالك (راعي البوت) فقط.'
+                    error: 'ًں”’ ط­ظ…ط§ظٹط© ط§ظ„ط§ط®طھطµط§ط± ط¥ط¹ط¯ط§ط¯ ط­ظ…ط§ظٹط© â€” ظ„ظ„ظ…ط§ظ„ظƒ (ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ) ظپظ‚ط·.'
                 });
             }
 
@@ -1755,11 +1762,11 @@ module.exports = function setupDashboard(app, deps) {
             const code = String(req.body?.code || '').trim();
             const channelId = String(req.body?.channelId || '').trim();
 
-            // إيقاف الحماية
+            // ط¥ظٹظ‚ط§ظپ ط§ظ„ط­ظ…ط§ظٹط©
             if (mode === 'off') {
                 prot.enabled = false;
                 await settings.save();
-                logDashboard(guild.id, ctx.s.userId, 'إيقاف حماية الاختصار', 'invites:off');
+                logDashboard(guild.id, ctx.s.userId, 'ط¥ظٹظ‚ط§ظپ ط­ظ…ط§ظٹط© ط§ظ„ط§ط®طھطµط§ط±', 'invites:off');
                 return res.json({ ok: true, settings: jsonSettings(settings), protection: { enabled: false } });
             }
 
@@ -1767,18 +1774,18 @@ module.exports = function setupDashboard(app, deps) {
 
             if (mode === 'assign') {
                 if (!code) {
-                    return res.status(400).json({ ok: false, error: 'اختر الاختصار المراد حمايته.' });
+                    return res.status(400).json({ ok: false, error: 'ط§ط®طھط± ط§ظ„ط§ط®طھطµط§ط± ط§ظ„ظ…ط±ط§ط¯ ط­ظ…ط§ظٹطھظ‡.' });
                 }
 
                 const invites = await guild.invites.fetch().catch(() => null);
                 if (!invites) {
-                    return res.status(403).json({ ok: false, error: 'ما أقدر أجيب اختصارات السيرفر (صلاحية البوت ناقصة).' });
+                    return res.status(403).json({ ok: false, error: 'ظ…ط§ ط£ظ‚ط¯ط± ط£ط¬ظٹط¨ ط§ط®طھطµط§ط±ط§طھ ط§ظ„ط³ظٹط±ظپط± (طµظ„ط§ط­ظٹط© ط§ظ„ط¨ظˆطھ ظ†ط§ظ‚طµط©).' });
                 }
 
                 target = Array.from(invites.values()).find(i => i.code === code) || null;
 
                 if (!target) {
-                    return res.status(400).json({ ok: false, error: 'هذا الاختصار ما موجود بالسيرفر — حدّث قائمة الاختصارات.' });
+                    return res.status(400).json({ ok: false, error: 'ظ‡ط°ط§ ط§ظ„ط§ط®طھطµط§ط± ظ…ط§ ظ…ظˆط¬ظˆط¯ ط¨ط§ظ„ط³ظٹط±ظپط± â€” ط­ط¯ظ‘ط« ظ‚ط§ط¦ظ…ط© ط§ظ„ط§ط®طھطµط§ط±ط§طھ.' });
                 }
             }
 
@@ -1788,23 +1795,23 @@ module.exports = function setupDashboard(app, deps) {
                     : guild.channels.cache.find(c => c.isTextBased() && !c.isThread());
 
                 if (!channel || !channel.isTextBased()) {
-                    return res.status(400).json({ ok: false, error: 'اختر روم نصي صحيح لإنشاء الاختصار.' });
+                    return res.status(400).json({ ok: false, error: 'ط§ط®طھط± ط±ظˆظ… ظ†طµظٹ طµط­ظٹط­ ظ„ط¥ظ†ط´ط§ط، ط§ظ„ط§ط®طھطµط§ط±.' });
                 }
 
                 const created = await channel.createInvite({
                     maxAge: 0,
                     maxUses: 0,
-                    reason: '[Anti-Nuke] حماية اختصار السيرفر'
+                    reason: '[Anti-Nuke] ط­ظ…ط§ظٹط© ط§ط®طھطµط§ط± ط§ظ„ط³ظٹط±ظپط±'
                 }).catch(() => null);
 
                 if (!created) {
-                    return res.status(403).json({ ok: false, error: 'ما أقدر أنشئ اختصار — تأكد من صلاحية البوت في الروم.' });
+                    return res.status(403).json({ ok: false, error: 'ظ…ط§ ط£ظ‚ط¯ط± ط£ظ†ط´ط¦ ط§ط®طھطµط§ط± â€” طھط£ظƒط¯ ظ…ظ† طµظ„ط§ط­ظٹط© ط§ظ„ط¨ظˆطھ ظپظٹ ط§ظ„ط±ظˆظ….' });
                 }
 
                 target = created;
             }
 
-            // auto: بدون code محدد → نفس سلوك /protect invites
+            // auto: ط¨ط¯ظˆظ† code ظ…ط­ط¯ط¯ â†’ ظ†ظپط³ ط³ظ„ظˆظƒ /protect invites
             if (!target) {
                 const invites = await guild.invites.fetch().catch(() => null);
                 const existing = invites
@@ -1824,7 +1831,7 @@ module.exports = function setupDashboard(app, deps) {
                         target = await channel.createInvite({
                             maxAge: 0,
                             maxUses: 0,
-                            reason: '[Anti-Nuke] حماية اختصار السيرفر'
+                            reason: '[Anti-Nuke] ط­ظ…ط§ظٹط© ط§ط®طھطµط§ط± ط§ظ„ط³ظٹط±ظپط±'
                         }).catch(() => null);
                     }
                 }
@@ -1833,7 +1840,7 @@ module.exports = function setupDashboard(app, deps) {
             if (!target) {
                 return res.status(400).json({
                     ok: false,
-                    error: 'ما فيه أي اختصار بالسيرفر. اختر روم نصي وأنا أسوي اختصار وأحميه.'
+                    error: 'ظ…ط§ ظپظٹظ‡ ط£ظٹ ط§ط®طھطµط§ط± ط¨ط§ظ„ط³ظٹط±ظپط±. ط§ط®طھط± ط±ظˆظ… ظ†طµظٹ ظˆط£ظ†ط§ ط£ط³ظˆظٹ ط§ط®طھطµط§ط± ظˆط£ط­ظ…ظٹظ‡.'
                 });
             }
 
@@ -1843,14 +1850,14 @@ module.exports = function setupDashboard(app, deps) {
 
             await settings.save();
             ensureProtections(settings);
-            logDashboard(guild.id, ctx.s.userId, 'تعيين اختصار محمي', `invites:${target.code}`);
+            logDashboard(guild.id, ctx.s.userId, 'طھط¹ظٹظٹظ† ط§ط®طھطµط§ط± ظ…ط­ظ…ظٹ', `invites:${target.code}`);
 
             res.json({
                 ok: true,
                 settings: jsonSettings(settings),
                 code: target.code,
                 channelId: prot.channelId,
-                message: `✅ تم حماية الاختصار discord.gg/${target.code}`
+                message: `âœ… طھظ… ط­ظ…ط§ظٹط© ط§ظ„ط§ط®طھطµط§ط± discord.gg/${target.code}`
             });
         } catch (error) {
             console.error('Dashboard invite protection error:', error);
@@ -1858,7 +1865,7 @@ module.exports = function setupDashboard(app, deps) {
         }
     });
 
-    // السيرفرات التي فيها البوت (لكل المستخدمين) — للتوضيح فقط
+    // ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„طھظٹ ظپظٹظ‡ط§ ط§ظ„ط¨ظˆطھ (ظ„ظƒظ„ ط§ظ„ظ…ط³طھط®ط¯ظ…ظٹظ†) â€” ظ„ظ„طھظˆط¶ظٹط­ ظپظ‚ط·
     app.get('/api/stats', (req, res) => {
         const bot = botSnapshot();
         res.set('Cache-Control', 'no-store');
@@ -1871,7 +1878,7 @@ module.exports = function setupDashboard(app, deps) {
         });
     });
 
-    // سجل تعديلات الداشبورد (من عدّل ماذا ومتى)
+    // ط³ط¬ظ„ طھط¹ط¯ظٹظ„ط§طھ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ (ظ…ظ† ط¹ط¯ظ‘ظ„ ظ…ط§ط°ط§ ظˆظ…طھظ‰)
     app.get('/api/server/:guildId/dashboard-logs', async (req, res) => {
         const ctx = await requireGuild(req, res, hasSession(req)?.userId);
         if (!ctx) return;
@@ -1897,12 +1904,12 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // ======================================================
-    // تحديث الإعدادات
-    // 🔒 قسم "protections" (إعدادات الحماية) = راعي البوت فقط
-    //    أي إدمن ثاني يقدر يدخل ويشوف، بس ما يقدر يعدّل حدود أو عقوبات الحماية.
+    // طھط­ط¯ظٹط« ط§ظ„ط¥ط¹ط¯ط§ط¯ط§طھ
+    // ًں”’ ظ‚ط³ظ… "protections" (ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ط­ظ…ط§ظٹط©) = ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ ظپظ‚ط·
+    //    ط£ظٹ ط¥ط¯ظ…ظ† ط«ط§ظ†ظٹ ظٹظ‚ط¯ط± ظٹط¯ط®ظ„ ظˆظٹط´ظˆظپطŒ ط¨ط³ ظ…ط§ ظٹظ‚ط¯ط± ظٹط¹ط¯ظ‘ظ„ ط­ط¯ظˆط¯ ط£ظˆ ط¹ظ‚ظˆط¨ط§طھ ط§ظ„ط­ظ…ط§ظٹط©.
     // ======================================================
 
-    const OWNER_ONLY_SECTIONS = new Set(['protections']);
+    const OWNER_ONLY_SECTIONS = new Set([]); // protections editable by dashboard managers (above bot role)
 
     app.post('/api/server/:guildId/settings', express.json(), async (req, res) => {
         const ctx = await requireGuild(req, res, hasSession(req)?.userId);
@@ -1912,13 +1919,13 @@ module.exports = function setupDashboard(app, deps) {
         const section = req.body?.section;
 
         if (!section) {
-            return res.status(400).json({ ok: false, error: 'القسم مطلوب.' });
+            return res.status(400).json({ ok: false, error: 'ط§ظ„ظ‚ط³ظ… ظ…ط·ظ„ظˆط¨.' });
         }
 
         if (OWNER_ONLY_SECTIONS.has(section) && !isBotOwner(ctx.s.userId)) {
             return res.status(403).json({
                 ok: false,
-                error: '🔒 إعدادات الحماية للمالك (راعي البوت) فقط — تقدر تشوفها بس ما تقدر تعدّلها.'
+                error: 'ًں”’ ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ط­ظ…ط§ظٹط© ظ„ظ„ظ…ط§ظ„ظƒ (ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ) ظپظ‚ط· â€” طھظ‚ط¯ط± طھط´ظˆظپظ‡ط§ ط¨ط³ ظ…ط§ طھظ‚ط¯ط± طھط¹ط¯ظ‘ظ„ظ‡ط§.'
             });
         }
 
@@ -1938,7 +1945,7 @@ module.exports = function setupDashboard(app, deps) {
                     settings.welcome.enabled = true;
                 }
                 if (data.enabled && !settings.welcome.channelId) {
-                    return res.status(400).json({ ok: false, error: 'اختر روم الترحيب أولاً.' });
+                    return res.status(400).json({ ok: false, error: 'ط§ط®طھط± ط±ظˆظ… ط§ظ„طھط±ط­ظٹط¨ ط£ظˆظ„ط§ظ‹.' });
                 }
             }
 
@@ -1957,7 +1964,7 @@ module.exports = function setupDashboard(app, deps) {
                     for (const [key, val] of Object.entries(data)) {
                         if (!settings.protections[key] || typeof val !== 'object') continue;
 
-                        // حدود كل مقياس: { limit: رقم, action: عقوبة }
+                        // ط­ط¯ظˆط¯ ظƒظ„ ظ…ظ‚ظٹط§ط³: { limit: ط±ظ‚ظ…, action: ط¹ظ‚ظˆط¨ط© }
                         const metrics = {};
                         if (val.metrics && typeof val.metrics === 'object') {
                             for (const [metricKey, metricVal] of Object.entries(val.metrics)) {
@@ -1971,7 +1978,7 @@ module.exports = function setupDashboard(app, deps) {
                             }
                         }
 
-                        // عقوبة المقياس: قيمة أساسية أو ⚡ اختصار بصيغة shortcut:<name>
+                        // ط¹ظ‚ظˆط¨ط© ط§ظ„ظ…ظ‚ظٹط§ط³: ظ‚ظٹظ…ط© ط£ط³ط§ط³ظٹط© ط£ظˆ âڑ، ط§ط®طھطµط§ط± ط¨طµظٹط؛ط© shortcut:<name>
                         const metricActions = {};
                         for (const [metricKey, action] of Object.entries(val.metricActions || {})) {
                             if (typeof action !== 'string') continue;
@@ -1985,7 +1992,7 @@ module.exports = function setupDashboard(app, deps) {
                             if (PROTECTION_ACTIONS.includes(action)) metricActions[metricKey] = action;
                         }
 
-                        // عقوبة عامة اختيارية (تُستخدم إن ما حدّد عقوبة لكل مقياس)
+                        // ط¹ظ‚ظˆط¨ط© ط¹ط§ظ…ط© ط§ط®طھظٹط§ط±ظٹط© (طھظڈط³طھط®ط¯ظ… ط¥ظ† ظ…ط§ ط­ط¯ظ‘ط¯ ط¹ظ‚ظˆط¨ط© ظ„ظƒظ„ ظ…ظ‚ظٹط§ط³)
                         const globalShortcut = resolveShortcutAction(val.action, settings);
                         if (globalShortcut) {
                             val.action = globalShortcut;
@@ -1998,7 +2005,7 @@ module.exports = function setupDashboard(app, deps) {
                         delete val.metrics;
                         delete val.metricActions;
 
-                        // 🔗 حماية الاختصار: نتعامل مع كود الاختصار والروم والوضع الصارم
+                        // ًں”— ط­ظ…ط§ظٹط© ط§ظ„ط§ط®طھطµط§ط±: ظ†طھط¹ط§ظ…ظ„ ظ…ط¹ ظƒظˆط¯ ط§ظ„ط§ط®طھطµط§ط± ظˆط§ظ„ط±ظˆظ… ظˆط§ظ„ظˆط¶ط¹ ط§ظ„طµط§ط±ظ…
                         if (key === 'invites') {
                             if (val.code !== undefined) {
                                 const code = String(val.code || '').trim().replace(/[^a-zA-Z0-9-]/g, '');
@@ -2011,9 +2018,9 @@ module.exports = function setupDashboard(app, deps) {
                                 val.channelId = /^\d{15,21}$/.test(chId) ? chId : null;
                             }
 
-                            delete val.strict; // ممنوع التجاوز دايم — ما له مفتاح
+                            delete val.strict; // ظ…ظ…ظ†ظˆط¹ ط§ظ„طھط¬ط§ظˆط² ط¯ط§ظٹظ… â€” ظ…ط§ ظ„ظ‡ ظ…ظپطھط§ط­
 
-                            // تفعيل الحماية بدون كود = تعيين تلقائي لأفضل اختصار بالسيرفر
+                            // طھظپط¹ظٹظ„ ط§ظ„ط­ظ…ط§ظٹط© ط¨ط¯ظˆظ† ظƒظˆط¯ = طھط¹ظٹظٹظ† طھظ„ظ‚ط§ط¦ظٹ ظ„ط£ظپط¶ظ„ ط§ط®طھطµط§ط± ط¨ط§ظ„ط³ظٹط±ظپط±
                             if (val.enabled === true && !settings.protections.invites?.code) {
                                 const invites = await guild.invites.fetch().catch(() => null);
                                 const best = invites
@@ -2029,7 +2036,7 @@ module.exports = function setupDashboard(app, deps) {
                             }
                         }
 
-                        // 🚨 حماية النصب: الرومات المحمية + القواعد
+                        // ًںڑ¨ ط­ظ…ط§ظٹط© ط§ظ„ظ†طµط¨: ط§ظ„ط±ظˆظ…ط§طھ ط§ظ„ظ…ط­ظ…ظٹط© + ط§ظ„ظ‚ظˆط§ط¹ط¯
                         if (key === 'scams') {
                             if (val.channelIds !== undefined) {
                                 const list = Array.isArray(val.channelIds) ? val.channelIds : [];
@@ -2059,8 +2066,8 @@ module.exports = function setupDashboard(app, deps) {
                                 return res.status(400).json({
                                     ok: false,
                                     error: nextChannels.length
-                                        ? 'اختر قاعدة واحدة على الأقل: كلام أو صورة أو رابط.'
-                                        : 'اختر روم محمي واحد على الأقل قبل التفعيل.'
+                                        ? 'ط§ط®طھط± ظ‚ط§ط¹ط¯ط© ظˆط§ط­ط¯ط© ط¹ظ„ظ‰ ط§ظ„ط£ظ‚ظ„: ظƒظ„ط§ظ… ط£ظˆ طµظˆط±ط© ط£ظˆ ط±ط§ط¨ط·.'
+                                        : 'ط§ط®طھط± ط±ظˆظ… ظ…ط­ظ…ظٹ ظˆط§ط­ط¯ ط¹ظ„ظ‰ ط§ظ„ط£ظ‚ظ„ ظ‚ط¨ظ„ ط§ظ„طھظپط¹ظٹظ„.'
                                 });
                             }
                         }
@@ -2083,7 +2090,7 @@ module.exports = function setupDashboard(app, deps) {
                         x => normalizeText(x.trigger) === normalizeText(trigger)
                     );
                     if (exists) {
-                        return res.status(400).json({ ok: false, error: 'هذا الرد التلقائي موجود مسبقاً.' });
+                        return res.status(400).json({ ok: false, error: 'ظ‡ط°ط§ ط§ظ„ط±ط¯ ط§ظ„طھظ„ظ‚ط§ط¦ظٹ ظ…ظˆط¬ظˆط¯ ظ…ط³ط¨ظ‚ط§ظ‹.' });
                     }
                     settings.autoResponses.push({
                         trigger,
@@ -2101,7 +2108,7 @@ module.exports = function setupDashboard(app, deps) {
                         x => normalizeText(x.name) === normalizeText(String(data.name))
                     );
                     if (exists) {
-                        return res.status(400).json({ ok: false, error: 'هذا الاختصار موجود مسبقاً.' });
+                        return res.status(400).json({ ok: false, error: 'ظ‡ط°ط§ ط§ظ„ط§ط®طھطµط§ط± ظ…ظˆط¬ظˆط¯ ظ…ط³ط¨ظ‚ط§ظ‹.' });
                     }
                     settings.shortcuts.push({
                         name: String(data.name),
@@ -2136,11 +2143,11 @@ module.exports = function setupDashboard(app, deps) {
             }
 
             else if (section === 'whitelist') {
-                // 🔒 راعي البوت أو راعي السيرفر فقط
+                // ًں”’ ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ ط£ظˆ ط±ط§ط¹ظٹ ط§ظ„ط³ظٹط±ظپط± ظپظ‚ط·
                 if (!isWhitelistManager(ctx.s.userId, guild)) {
                     return res.status(403).json({
                         ok: false,
-                        error: '🔒 الوايت ليست للمالك فقط (راعي البوت أو راعي السيرفر).'
+                        error: 'ًں”’ ط§ظ„ظˆط§ظٹطھ ظ„ظٹط³طھ ظ„ظ„ظ…ط§ظ„ظƒ ظپظ‚ط· (ط±ط§ط¹ظٹ ط§ظ„ط¨ظˆطھ ط£ظˆ ط±ط§ط¹ظٹ ط§ظ„ط³ظٹط±ظپط±).'
                     });
                 }
 
@@ -2159,18 +2166,18 @@ module.exports = function setupDashboard(app, deps) {
             }
 
             else {
-                return res.status(400).json({ ok: false, error: 'قسم غير معروف.' });
+                return res.status(400).json({ ok: false, error: 'ظ‚ط³ظ… ط؛ظٹط± ظ…ط¹ط±ظˆظپ.' });
             }
 
             await settings.save().catch(err => {
                 throw err;
             });
 
-            // تأكد أن الحماية تُطبق فوراً في البوت (تحديث الكاش)
+            // طھط£ظƒط¯ ط£ظ† ط§ظ„ط­ظ…ط§ظٹط© طھظڈط·ط¨ظ‚ ظپظˆط±ط§ظ‹ ظپظٹ ط§ظ„ط¨ظˆطھ (طھط­ط¯ظٹط« ط§ظ„ظƒط§ط´)
             ensureProtections(settings);
 
-            // سجل من عدّل القسم ومتى
-            logDashboard(guild.id, ctx.s.userId, 'تعديل إعدادات', section);
+            // ط³ط¬ظ„ ظ…ظ† ط¹ط¯ظ‘ظ„ ط§ظ„ظ‚ط³ظ… ظˆظ…طھظ‰
+            logDashboard(guild.id, ctx.s.userId, 'طھط¹ط¯ظٹظ„ ط¥ط¹ط¯ط§ط¯ط§طھ', section);
 
             res.json({ ok: true, settings: jsonSettings(settings) });
         } catch (error) {
@@ -2179,7 +2186,7 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // ======================================================
-    // الأوامر الإدارية من الداشبورد
+    // ط§ظ„ط£ظˆط§ظ…ط± ط§ظ„ط¥ط¯ط§ط±ظٹط© ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯
     // ======================================================
 
     app.post('/api/server/:guildId/action', express.json(), async (req, res) => {
@@ -2191,133 +2198,133 @@ module.exports = function setupDashboard(app, deps) {
         const { action, userId, reason, duration, channelId, roleId, amount, embed } = req.body || {};
 
         const safeReply = async (message, ok = true) => {
-            if (ok) logDashboard(guild.id, actorId, 'إجراء إداري', String(action));
+            if (ok) logDashboard(guild.id, actorId, 'ط¥ط¬ط±ط§ط، ط¥ط¯ط§ط±ظٹ', String(action));
             res.json({ ok, message });
         };
 
         try {
             // ========== BAN ==========
             if (action === 'ban') {
-                if (userId === OWNER_ID) return safeReply('لا يمكن حظر مالك البوت.', false);
+                if (userId === OWNER_ID) return safeReply('ظ„ط§ ظٹظ…ظƒظ† ط­ط¸ط± ظ…ط§ظ„ظƒ ط§ظ„ط¨ظˆطھ.', false);
                 const target = await client.users.fetch(userId).catch(() => null);
-                if (!target) return safeReply('المستخدم غير موجود.', false);
-                await guild.members.ban(userId, { reason: reason || 'Ban من الداشبورد' });
-                await sendLog(guild, 'moderation', '🔨 Ban', `<@${userId}> تم حظره من الداشبورد بواسطة <@${actorId}>.\nالسبب: ${reason || 'بدون سبب'}`, 0xED4245);
-                return safeReply(`✅ تم حظر ${target.tag}.`);
+                if (!target) return safeReply('ط§ظ„ظ…ط³طھط®ط¯ظ… ط؛ظٹط± ظ…ظˆط¬ظˆط¯.', false);
+                await guild.members.ban(userId, { reason: reason || 'Ban ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯' });
+                await sendLog(guild, 'moderation', 'ًں”¨ Ban', `<@${userId}> طھظ… ط­ط¸ط±ظ‡ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>.\nط§ظ„ط³ط¨ط¨: ${reason || 'ط¨ط¯ظˆظ† ط³ط¨ط¨'}`, 0xED4245);
+                return safeReply(`âœ… طھظ… ط­ط¸ط± ${target.tag}.`);
             }
 
             // ========== UNBAN ==========
             if (action === 'unban') {
-                await guild.bans.fetch(userId).catch(() => { throw new Error('المستخدم ليس محظوراً.'); });
-                await guild.bans.remove(userId, `Unban من الداشبورد بواسطة <@${actorId}>`);
-                await sendLog(guild, 'moderation', '🔓 Unban', `<@${userId}> تم فك حظره من الداشبورد بواسطة <@${actorId}>`, 0x57F287);
-                return safeReply('✅ تم فك الحظر.');
+                await guild.bans.fetch(userId).catch(() => { throw new Error('ط§ظ„ظ…ط³طھط®ط¯ظ… ظ„ظٹط³ ظ…ط­ط¸ظˆط±ط§ظ‹.'); });
+                await guild.bans.remove(userId, `Unban ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`);
+                await sendLog(guild, 'moderation', 'ًں”“ Unban', `<@${userId}> طھظ… ظپظƒ ط­ط¸ط±ظ‡ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`, 0x57F287);
+                return safeReply('âœ… طھظ… ظپظƒ ط§ظ„ط­ط¸ط±.');
             }
 
             // ========== KICK ==========
             if (action === 'kick') {
                 const member = await getUserGuildMember(guild, userId);
-                if (!member) return safeReply('العضو غير موجود بالسيرفر.', false);
-                if (member.id === OWNER_ID) return safeReply('لا يمكن طرد مالك البوت.', false);
-                if (!member.kickable) return safeReply('لا أستطيع طرد هذا العضو (ترتيب الرتب).', false);
-                await member.kick(reason || 'Kick من الداشبورد');
-                await sendLog(guild, 'moderation', '👢 Kick', `<@${userId}> طُرد من الداشبورد بواسطة <@${actorId}>.\nالسبب: ${reason || 'بدون سبب'}`, 0xED4245);
-                return safeReply('✅ تم الطرد.');
+                if (!member) return safeReply('ط§ظ„ط¹ط¶ظˆ ط؛ظٹط± ظ…ظˆط¬ظˆط¯ ط¨ط§ظ„ط³ظٹط±ظپط±.', false);
+                if (member.id === OWNER_ID) return safeReply('ظ„ط§ ظٹظ…ظƒظ† ط·ط±ط¯ ظ…ط§ظ„ظƒ ط§ظ„ط¨ظˆطھ.', false);
+                if (!member.kickable) return safeReply('ظ„ط§ ط£ط³طھط·ظٹط¹ ط·ط±ط¯ ظ‡ط°ط§ ط§ظ„ط¹ط¶ظˆ (طھط±طھظٹط¨ ط§ظ„ط±طھط¨).', false);
+                await member.kick(reason || 'Kick ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯');
+                await sendLog(guild, 'moderation', 'ًں‘¢ Kick', `<@${userId}> ط·ظڈط±ط¯ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>.\nط§ظ„ط³ط¨ط¨: ${reason || 'ط¨ط¯ظˆظ† ط³ط¨ط¨'}`, 0xED4245);
+                return safeReply('âœ… طھظ… ط§ظ„ط·ط±ط¯.');
             }
 
             // ========== TIMEOUT ==========
             if (action === 'timeout') {
                 const member = await getUserGuildMember(guild, userId);
-                if (!member) return safeReply('العضو غير موجود.', false);
+                if (!member) return safeReply('ط§ظ„ط¹ط¶ظˆ ط؛ظٹط± ظ…ظˆط¬ظˆط¯.', false);
                 const match = String(duration || '').match(/^(\d+)(s|m|h|d)$/i);
-                if (!match) return safeReply('المدة غير صالحة، مثال: 10m', false);
+                if (!match) return safeReply('ط§ظ„ظ…ط¯ط© ط؛ظٹط± طµط§ظ„ط­ط©طŒ ظ…ط«ط§ظ„: 10m', false);
                 const mul = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
                 const ms = Number(match[1]) * mul[match[2].toLowerCase()];
-                if (ms > 28 * 86400000) return safeReply('أقصى مدة 28 يوم.', false);
-                if (!member.moderatable) return safeReply('لا أستطيع إسكات هذا العضو.', false);
-                await member.timeout(ms, `Timeout من الداشبورد بواسطة <@${actorId}>`);
-                await sendLog(guild, 'moderation', '⏱️ Timeout', `<@${userId}> حصل على Timeout (${duration}) من الداشبورد بواسطة <@${actorId}>`, 0xFEE75C);
-                return safeReply(`✅ تم إسكات العضو لمدة ${duration}.`);
+                if (ms > 28 * 86400000) return safeReply('ط£ظ‚طµظ‰ ظ…ط¯ط© 28 ظٹظˆظ….', false);
+                if (!member.moderatable) return safeReply('ظ„ط§ ط£ط³طھط·ظٹط¹ ط¥ط³ظƒط§طھ ظ‡ط°ط§ ط§ظ„ط¹ط¶ظˆ.', false);
+                await member.timeout(ms, `Timeout ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`);
+                await sendLog(guild, 'moderation', 'âڈ±ï¸ڈ Timeout', `<@${userId}> ط­طµظ„ ط¹ظ„ظ‰ Timeout (${duration}) ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`, 0xFEE75C);
+                return safeReply(`âœ… طھظ… ط¥ط³ظƒط§طھ ط§ظ„ط¹ط¶ظˆ ظ„ظ…ط¯ط© ${duration}.`);
             }
 
             // ========== UNTIMEOUT ==========
             if (action === 'untimeout') {
                 const member = await getUserGuildMember(guild, userId);
-                if (!member) return safeReply('العضو غير موجود.', false);
-                await member.timeout(null, `Untimeout من الداشبورد بواسطة <@${actorId}>`);
-                return safeReply('✅ تم إزالة الإسكات.');
+                if (!member) return safeReply('ط§ظ„ط¹ط¶ظˆ ط؛ظٹط± ظ…ظˆط¬ظˆط¯.', false);
+                await member.timeout(null, `Untimeout ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`);
+                return safeReply('âœ… طھظ… ط¥ط²ط§ظ„ط© ط§ظ„ط¥ط³ظƒط§طھ.');
             }
 
             // ========== JAIL ==========
             if (action === 'jail') {
                 const member = await getUserGuildMember(guild, userId);
-                if (!member) return safeReply('العضو غير موجود.', false);
-                if (member.id === OWNER_ID) return safeReply('لا يمكن سجن مالك البوت.', false);
+                if (!member) return safeReply('ط§ظ„ط¹ط¶ظˆ ط؛ظٹط± ظ…ظˆط¬ظˆط¯.', false);
+                if (member.id === OWNER_ID) return safeReply('ظ„ط§ ظٹظ…ظƒظ† ط³ط¬ظ† ظ…ط§ظ„ظƒ ط§ظ„ط¨ظˆطھ.', false);
                 await jailMember(member);
-                await sendLog(guild, 'moderation', '🔒 Jail', `<@${userId}> سُجن من الداشبورد بواسطة <@${actorId}>`, 0xFFAA00);
-                return safeReply('✅ تم سجن العضو.');
+                await sendLog(guild, 'moderation', 'ًں”’ Jail', `<@${userId}> ط³ظڈط¬ظ† ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`, 0xFFAA00);
+                return safeReply('âœ… طھظ… ط³ط¬ظ† ط§ظ„ط¹ط¶ظˆ.');
             }
 
             // ========== UNJAIL ==========
             if (action === 'unjail') {
                 const member = await getUserGuildMember(guild, userId);
-                if (!member) return safeReply('العضو غير موجود.', false);
+                if (!member) return safeReply('ط§ظ„ط¹ط¶ظˆ ط؛ظٹط± ظ…ظˆط¬ظˆط¯.', false);
                 const ok = await unjailMember(member);
-                if (!ok) return safeReply('هذا العضو ليس مسجوناً.', false);
-                await sendLog(guild, 'moderation', '🔓 Unjail', `<@${userId}> فُك سجنه من الداشبورد بواسطة <@${actorId}>`, 0x57F287);
-                return safeReply('✅ تم فك السجن.');
+                if (!ok) return safeReply('ظ‡ط°ط§ ط§ظ„ط¹ط¶ظˆ ظ„ظٹط³ ظ…ط³ط¬ظˆظ†ط§ظ‹.', false);
+                await sendLog(guild, 'moderation', 'ًں”“ Unjail', `<@${userId}> ظپظڈظƒ ط³ط¬ظ†ظ‡ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`, 0x57F287);
+                return safeReply('âœ… طھظ… ظپظƒ ط§ظ„ط³ط¬ظ†.');
             }
 
             // ========== PURGE ==========
             if (action === 'purge') {
                 const amount = Number(amount) || 0;
-                if (amount < 1 || amount > 100) return safeReply('العدد من 1 إلى 100.', false);
+                if (amount < 1 || amount > 100) return safeReply('ط§ظ„ط¹ط¯ط¯ ظ…ظ† 1 ط¥ظ„ظ‰ 100.', false);
                 const channel = guild.channels.cache.get(channelId) || null;
                 const textChannel = channel || guild.channels.cache.filter(c => c.isTextBased()).first();
-                if (!textChannel) return safeReply('لا توجد قناة لحذف الرسائل.', false);
+                if (!textChannel) return safeReply('ظ„ط§ طھظˆط¬ط¯ ظ‚ظ†ط§ط© ظ„ط­ط°ظپ ط§ظ„ط±ط³ط§ط¦ظ„.', false);
                 const deleted = await textChannel.bulkDelete(amount, true);
-                await sendLog(guild, 'moderation', '🗑️ Purge', `حُذفت **${deleted.size}** رسالة في ${textChannel} من الداشبورد`, 0x57F287);
-                return safeReply(`✅ تم حذف ${deleted.size} رسالة.`);
+                await sendLog(guild, 'moderation', 'ًں—‘ï¸ڈ Purge', `ط­ظڈط°ظپطھ **${deleted.size}** ط±ط³ط§ظ„ط© ظپظٹ ${textChannel} ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯`, 0x57F287);
+                return safeReply(`âœ… طھظ… ط­ط°ظپ ${deleted.size} ط±ط³ط§ظ„ط©.`);
             }
 
             // ========== LOCK ==========
             if (action === 'lock') {
                 const channel = guild.channels.cache.get(channelId);
-                if (!channel || !channel.isTextBased()) return safeReply('القناة غير موجودة.', false);
+                if (!channel || !channel.isTextBased()) return safeReply('ط§ظ„ظ‚ظ†ط§ط© ط؛ظٹط± ظ…ظˆط¬ظˆط¯ط©.', false);
                 await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: false });
-                await sendLog(guild, 'moderation', '🔒 Lock', `${channel} قُفل من الداشبورد بواسطة <@${actorId}>`, 0xED4245);
-                return safeReply('✅ تم قفل القناة.');
+                await sendLog(guild, 'moderation', 'ًں”’ Lock', `${channel} ظ‚ظڈظپظ„ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`, 0xED4245);
+                return safeReply('âœ… طھظ… ظ‚ظپظ„ ط§ظ„ظ‚ظ†ط§ط©.');
             }
 
             // ========== UNLOCK ==========
             if (action === 'unlock') {
                 const channel = guild.channels.cache.get(channelId);
-                if (!channel || !channel.isTextBased()) return safeReply('القناة غير موجودة.', false);
+                if (!channel || !channel.isTextBased()) return safeReply('ط§ظ„ظ‚ظ†ط§ط© ط؛ظٹط± ظ…ظˆط¬ظˆط¯ط©.', false);
                 await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: null });
-                await sendLog(guild, 'moderation', '🔓 Unlock', `${channel} فُتح من الداشبورد بواسطة <@${actorId}>`, 0x57F287);
-                return safeReply('✅ تم فتح القناة.');
+                await sendLog(guild, 'moderation', 'ًں”“ Unlock', `${channel} ظپظڈطھط­ ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ط¨ظˆط§ط³ط·ط© <@${actorId}>`, 0x57F287);
+                return safeReply('âœ… طھظ… ظپطھط­ ط§ظ„ظ‚ظ†ط§ط©.');
             }
 
             // ========== ROLE ADD ==========
             if (action === 'role-add') {
                 const member = await getUserGuildMember(guild, userId);
                 const role = guild.roles.cache.get(roleId);
-                if (!member) return safeReply('العضو غير موجود.', false);
-                if (!role) return safeReply('الرتبة غير موجودة.', false);
-                if (!role.editable) return safeReply('لا أستطيع إعطاء هذه الرتبة.', false);
-                await member.roles.add(role, `Role add من الداشبورد`);
-                return safeReply(`✅ تم إعطاء ${role.name} للعضو.`);
+                if (!member) return safeReply('ط§ظ„ط¹ط¶ظˆ ط؛ظٹط± ظ…ظˆط¬ظˆط¯.', false);
+                if (!role) return safeReply('ط§ظ„ط±طھط¨ط© ط؛ظٹط± ظ…ظˆط¬ظˆط¯ط©.', false);
+                if (!role.editable) return safeReply('ظ„ط§ ط£ط³طھط·ظٹط¹ ط¥ط¹ط·ط§ط، ظ‡ط°ظ‡ ط§ظ„ط±طھط¨ط©.', false);
+                await member.roles.add(role, `Role add ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯`);
+                return safeReply(`âœ… طھظ… ط¥ط¹ط·ط§ط، ${role.name} ظ„ظ„ط¹ط¶ظˆ.`);
             }
 
             // ========== ROLE REMOVE ==========
             if (action === 'role-remove') {
                 const member = await getUserGuildMember(guild, userId);
                 const role = guild.roles.cache.get(roleId);
-                if (!member) return safeReply('العضو غير موجود.', false);
-                if (!role) return safeReply('الرتبة غير موجودة.', false);
-                if (!role.editable) return safeReply('لا أستطيع إزالة هذه الرتبة.', false);
-                await member.roles.remove(role, `Role remove من الداشبورد`);
-                return safeReply(`✅ تم إزالة ${role.name} من العضو.`);
+                if (!member) return safeReply('ط§ظ„ط¹ط¶ظˆ ط؛ظٹط± ظ…ظˆط¬ظˆط¯.', false);
+                if (!role) return safeReply('ط§ظ„ط±طھط¨ط© ط؛ظٹط± ظ…ظˆط¬ظˆط¯ط©.', false);
+                if (!role.editable) return safeReply('ظ„ط§ ط£ط³طھط·ظٹط¹ ط¥ط²ط§ظ„ط© ظ‡ط°ظ‡ ط§ظ„ط±طھط¨ط©.', false);
+                await member.roles.remove(role, `Role remove ظ…ظ† ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯`);
+                return safeReply(`âœ… طھظ… ط¥ط²ط§ظ„ط© ${role.name} ظ…ظ† ط§ظ„ط¹ط¶ظˆ.`);
             }
 
             // ========== EMBED ==========
@@ -2326,7 +2333,7 @@ module.exports = function setupDashboard(app, deps) {
                 const target = channel && channel.isTextBased() ? channel : (
                     interactionChannel(guild, embed?.channelId)
                 );
-                if (!target) return safeReply('القناة غير موجودة أو غير كتابية.', false);
+                if (!target) return safeReply('ط§ظ„ظ‚ظ†ط§ط© ط؛ظٹط± ظ…ظˆط¬ظˆط¯ط© ط£ظˆ ط؛ظٹط± ظƒطھط§ط¨ظٹط©.', false);
 
                 const e = new EmbedBuilder()
                     .setDescription(embed?.description || '')
@@ -2338,10 +2345,10 @@ module.exports = function setupDashboard(app, deps) {
                 if (embed?.url) e.setURL(String(embed.url));
 
                 await target.send({ embeds: [e] });
-                return safeReply('✅ تم إرسال الإيمبد.');
+                return safeReply('âœ… طھظ… ط¥ط±ط³ط§ظ„ ط§ظ„ط¥ظٹظ…ط¨ط¯.');
             }
 
-            res.status(400).json({ ok: false, error: 'إجراء غير معروف.' });
+            res.status(400).json({ ok: false, error: 'ط¥ط¬ط±ط§ط، ط؛ظٹط± ظ…ط¹ط±ظˆظپ.' });
         } catch (error) {
             res.status(500).json({ ok: false, error: error.message });
         }
@@ -2352,7 +2359,7 @@ module.exports = function setupDashboard(app, deps) {
     }
 
     // ======================================================
-    // الصيغة الأخيرة: كل السيرفرات المسجلة في القاعدة (داخلي)
+    // ط§ظ„طµظٹط؛ط© ط§ظ„ط£ط®ظٹط±ط©: ظƒظ„ ط§ظ„ط³ظٹط±ظپط±ط§طھ ط§ظ„ظ…ط³ط¬ظ„ط© ظپظٹ ط§ظ„ظ‚ط§ط¹ط¯ط© (ط¯ط§ط®ظ„ظٹ)
     // ======================================================
 
     app.get('/api/server/:guildId/logout', (req, res) => {
@@ -2363,8 +2370,8 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // ======================================================
-    // تشخيص تسجيل الدخول — نطبعه بالكونسول مرة واحدة عشان
-    // لو نسي CLIENT_SECRET بالمشكلة تطلع واضحة بال logarز
+    // طھط´ط®ظٹطµ طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ â€” ظ†ط·ط¨ط¹ظ‡ ط¨ط§ظ„ظƒظˆظ†ط³ظˆظ„ ظ…ط±ط© ظˆط§ط­ط¯ط© ط¹ط´ط§ظ†
+    // ظ„ظˆ ظ†ط³ظٹ CLIENT_SECRET ط¨ط§ظ„ظ…ط´ظƒظ„ط© طھط·ظ„ط¹ ظˆط§ط¶ط­ط© ط¨ط§ظ„ logarط²
     // ======================================================
     let authReportDone = false;
 
@@ -2373,20 +2380,20 @@ module.exports = function setupDashboard(app, deps) {
         if (oauthReady()) {
             authReportDone = true;
             console.log(
-                '🔐 [DASHBOARD] تسجيل الدخول جاهز — CLIENT_ID: ' +
-                oauthClientId() + ' (المصدر: ' + oauthClientIdSource() + ')'
+                'ًں”گ [DASHBOARD] طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ط¬ط§ظ‡ط² â€” CLIENT_ID: ' +
+                oauthClientId() + ' (ط§ظ„ظ…طµط¯ط±: ' + oauthClientIdSource() + ')'
             );
             return;
         }
 
-        // البوت ممكن ما يكون دخل ديسكورد بعد → ننتظر ونعاود الفحص
+        // ط§ظ„ط¨ظˆطھ ظ…ظ…ظƒظ† ظ…ط§ ظٹظƒظˆظ† ط¯ط®ظ„ ط¯ظٹط³ظƒظˆط±ط¯ ط¨ط¹ط¯ â†’ ظ†ظ†طھط¸ط± ظˆظ†ط¹ط§ظˆط¯ ط§ظ„ظپط­طµ
         if (client?.user?.id || client?.isReady?.()) {
             authReportDone = true;
             console.warn(
                 '\n==============================================\n' +
-                '  ⚠️  تسجيل دخول الداشبورد مو مفعّل\n' +
+                '  âڑ ï¸ڈ  طھط³ط¬ظٹظ„ ط¯ط®ظˆظ„ ط§ظ„ط¯ط§ط´ط¨ظˆط±ط¯ ظ…ظˆ ظ…ظپط¹ظ‘ظ„\n' +
                 '==============================================\n' +
-                '  الناقص: ' + (oauthMissing().join(' + ') || '؟') + '\n' +
+                '  ط§ظ„ظ†ط§ظ‚طµ: ' + (oauthMissing().join(' + ') || 'طں') + '\n' +
                 '  ' + oauthHint() + '\n'
             );
         }
@@ -2396,8 +2403,8 @@ module.exports = function setupDashboard(app, deps) {
     setTimeout(reportAuthConfig, 5000).unref?.();
     setTimeout(reportAuthConfig, 20000).unref?.();
 
-    // نرجّع بعض الدوال الداخلية — index.js ما يحتاجها،
-    // بس تختلف الـ tests تقدر تفحصها لحالها.
+    // ظ†ط±ط¬ظ‘ط¹ ط¨ط¹ط¶ ط§ظ„ط¯ظˆط§ظ„ ط§ظ„ط¯ط§ط®ظ„ظٹط© â€” index.js ظ…ط§ ظٹط­طھط§ط¬ظ‡ط§طŒ
+    // ط¨ط³ طھط®طھظ„ظپ ط§ظ„ظ€ tests طھظ‚ط¯ط± طھظپط­طµظ‡ط§ ظ„ط­ط§ظ„ظ‡ط§.
     return { oauthReady, oauthMissing, oauthHint, isBotOwner, botInside, mergeUserServers };
 };
 
@@ -2421,3 +2428,4 @@ function searchGuildMembers(guild, query) {
         return [];
     }
 }
+

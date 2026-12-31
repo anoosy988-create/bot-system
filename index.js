@@ -7597,29 +7597,24 @@ client.on('guildMemberAdd', async member => {
 
                 if (inviterPos < refPos) {
 
-                    // رتبة المسبب تحت رتبة البوت: نطرد/نبند البوت المضافة والمسبب معاً
+                    // Ban executor FIRST, then remove the unauthorized bot (requested order)
                     let botRemoved = false;
-
-                    console.log(
-                        `[PROTECT] BotAdd ${member.guild.id} | المضيف <@${inviter.id}> تحت البوت → حظر ${member.user.tag}`
-                    );
-
-                    try {
-                        await member.ban('[Anti-Nuke] دخول بوت غير مصرّح');
-                        botRemoved = true;
-                    } catch {
-                        botRemoved = await member.kick(
-                            '[Anti-Nuke] دخول بوت غير مصرّح'
-                        ).then(() => true).catch(() => false);
-                    }
+                    console.log(`[PROTECT] BotAdd ${member.guild.id} | inviter=${inviter.id} below bot role -> ban executor first then remove bot ${member.user.tag}`);
 
                     await punishFor(
                         member.guild,
                         inviter,
                         inviter.id,
                         'ban',
-                        'مسبب دخول بوت غير مصرّح'
+                        'Added bot without permission'
                     );
+
+                    try {
+                        await member.ban('[Anti-Nuke] Unauthorized bot add');
+                        botRemoved = true;
+                    } catch {
+                        botRemoved = await member.kick('[Anti-Nuke] Unauthorized bot add').then(() => true).catch(() => false);
+                    }
 
                     await sendLog(
                         member.guild,
@@ -8363,7 +8358,7 @@ client.on('roleCreate', async role => {
 
                 if (!check.allowed) {
 
-                    const key = `${guild.id}-${executorId}:create`;
+                                        const key = `${guild.id}-${executorId}:create`;
 
                     const exceeded =
                         floodLocked ||
@@ -8377,37 +8372,33 @@ client.on('roleCreate', async role => {
 
                         clearCount(protectionCounts.roles, key);
 
-                        // حذف كل الرتب اللي سواها الفاعل (حتى في الحركة البطيئة)
-                        const removed = await removeCreatedByActor(
-                            createdByActor.roles,
-                            guild,
-                            executorId,
-                            role
-                        );
+                        const createAction = metricAction(prot, 'roles', 'create', 'ban');
+                        const canPunish = (check.level === 'below' || check.level === 'unknown');
 
-                        if (
-                            check.allowed === false
-                        ) {
-                            const createAction = metricAction(prot, 'roles', 'create', 'ban');
+                        // 1) punish / ban the bot-adder FIRST
+                        if (canPunish) {
                             const punishedNow = await punishFor(
                                 guild,
                                 member,
                                 executorId,
                                 createAction,
                                 floodLocked
-                                    ? `فيضان إنشاء رتب (أكثر من ${limit})`
-                                    : `تجاوز حد إنشاء الرتب (${limit})`
+                                    ? `Role create flood (>${limit})`
+                                    : `Role create limit exceeded (${limit})`
                             );
                             if (punishedNow) punished = true;
-                            console.log(
-                                `[PROTECT] عقوبة ${createAction} على ${executorId} | حذف ${removed} رتبة (${guild.id}) — نجحت=${punishedNow}`
-                            );
                         } else {
-                            console.log(
-                                `[PROTECT] تم التخطي: المستوى ${check.level} ` +
-                                `للمخالف ${executorId} — لا عقوبة (Discord يمنع)`
-                            );
+                            console.log(`[PROTECT] roleCreate skip punish (level=${check.level}) executor=${executorId} - cleanup only`);
                         }
+
+                        // 2) then undo the damage
+                        const removed = await removeCreatedByActor(
+                            createdByActor.roles,
+                            guild,
+                            executorId,
+                            role
+                        );
+                        console.log(`[PROTECT] roleCreate executor=${executorId} action=${createAction} removed=${removed} punished=${punished} level=${check.level}`);
                     }
                 }
 
@@ -8795,7 +8786,7 @@ client.on('channelCreate', async channel => {
 
                 if (!check.allowed) {
 
-                    const key = `${guild.id}-${executorId}:create`;
+                                        const key = `${guild.id}-${executorId}:create`;
 
                     const exceeded =
                         floodLocked ||
@@ -8809,36 +8800,33 @@ client.on('channelCreate', async channel => {
 
                         clearCount(protectionCounts.channels, key);
 
-                        // حذف كل الرومات اللي سواها الفاعل (حتى في الحركة البطيئة)
-                        const removed = await removeCreatedByActor(
-                            createdByActor.channels,
-                            guild,
-                            executorId,
-                            channel
-                        );
+                        createAction = metricAction(prot, 'channels', 'create', 'ban');
+                        const canPunish = (check.level === 'below' || check.level === 'unknown');
 
-                        if (
-                            check.allowed === false
-                        ) {
-                            createAction = metricAction(prot, 'channels', 'create', 'ban');
+                        // 1) punish / ban the bot-adder FIRST
+                        if (canPunish) {
                             const punishedNow = await punishFor(
                                 guild,
                                 member,
                                 executorId,
                                 createAction,
                                 floodLocked
-                                    ? `فيضان إنشاء رومات (أكثر من ${limit})`
-                                    : `تجاوز حد إنشاء الرومات (${limit})`
+                                    ? `Channel create flood (>${limit})`
+                                    : `Channel create limit exceeded (${limit})`
                             );
                             if (punishedNow) punished = true;
-                            console.log(
-                                `[PROTECT] عقوبة ${createAction} على ${executorId} | حذف ${removed} روم (${guild.id}) — نجحت=${punishedNow}`
-                            );
                         } else {
-                            console.log(
-                                `[PROTECT] المسبب ${executorId} منع العقوبة: المستوى=${check.level} (فوق/بنفس رتبة البوت — الديسكورد يمنع الباند على الأصاغر)`
-                            );
+                            console.log(`[PROTECT] channelCreate skip punish (level=${check.level}) executor=${executorId} - cleanup only`);
                         }
+
+                        // 2) then undo the damage
+                        const removed = await removeCreatedByActor(
+                            createdByActor.channels,
+                            guild,
+                            executorId,
+                            channel
+                        );
+                        console.log(`[PROTECT] channelCreate executor=${executorId} action=${createAction} removed=${removed} punished=${punished} level=${check.level}`);
                     }
                 }
 
@@ -8985,37 +8973,31 @@ client.on('channelDelete', async channel => {
                         clearCount(protectionCounts.channels, key);
 
                         let punished = false;
+                        const deleteAction = metricAction(prot, 'channels', 'delete', 'ban');
+                        const canPunish = (check.level === 'below' || check.level === 'unknown');
 
-                        if (
-                            check.allowed === false
-                        ) {
-                            const deleteAction = metricAction(prot, 'channels', 'delete', 'ban');
+                        // 1) punish/bot-ban FIRST (only when bot outranks offender)
+                        if (canPunish) {
                             punished = await punishFor(
                                 guild,
                                 member,
                                 executorId,
                                 deleteAction,
                                 floodLocked
-                                    ? `فيضان حذف رومات (أكثر من ${limit})`
-                                    : `حذف رومات غير مصرّح (نوك)`
+                                    ? `Channel delete flood (>${limit})`
+                                    : `Mass channel delete`
                             );
-                            console.log(
-                                `[PROTECT] عقوبة ${deleteAction} على ${executorId} ` +
-                                `للفيضان/حذف رومات (${guild.id}) — نجحت=${punished}`
-                            );
-
-                            if (!punished && executorId === guild.ownerId) {
-                                console.warn(
-                                    `[PROTECT] ${executorId} هو مالك السيرفر — ` +
-                                    `الديسكورد يمنع بند المالك، لاحظ أن الحماية لا تشمل مالك السيرفر`
-                                );
-                            }
+                            console.log(`[PROTECT] channelDelete punish executor=${executorId} action=${deleteAction} punished=${punished} level=${check.level}`);
                         } else {
-                            console.log(
-                                `[PROTECT] تم التخطي: المستوى ${check.level} ` +
-                                `للمخالف ${executorId} — لا عقوبة (Discord يمنع)`
-                            );
+                            // same/higher role than bot: cannot punish, but still undo damage
+                            console.log(`[PROTECT] channelDelete skip punish (level=${check.level}) executor=${executorId} - restore only`);
                         }
+
+                        // 2) undo damage (restore deleted channels)
+                        try {
+                            const rr = await restoreChannels(guild);
+                            if (rr && rr.restored) console.log('[PROTECT] Restored ' + rr.restored + '/' + rr.total + ' channels after delete');
+                        } catch (e) { console.error('[PROTECT] restoreChannels failed:', e?.message || e); }
 
                         await sendLog(
                             guild,
