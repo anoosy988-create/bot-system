@@ -566,8 +566,22 @@ module.exports = function setupDashboard(app, deps) {
         return `${proto}://${host}`.replace(/\/+$/, '');
     }
 
+    const CALLBACK_PATHS = ['/api/auth/callback', '/auth/discord/callback'];
+    let runtimeCallbackPath = '';
+
+    function callbackPath(req) {
+        if (req && /^\/auth\/discord\/callback\/?$/i.test(req.path || '')) {
+            runtimeCallbackPath = '/auth/discord/callback';
+            return runtimeCallbackPath;
+        }
+        if (runtimeCallbackPath) return runtimeCallbackPath;
+
+        const configured = envValue('DASHBOARD_REDIRECT_URI');
+        if (/\/auth\/discord\/callback\/?$/i.test(configured)) return '/auth/discord/callback';
+        return '/api/auth/callback';
+    }
+
     let announcedPublicOrigin = '';
-    let announcedCallback = '';
 
     // نكتشف الرابط العام من أول طلب — لازم قبل أي route عشان يلتقط كل شي
     app.use((req, res, next) => {
@@ -579,27 +593,20 @@ module.exports = function setupDashboard(app, deps) {
                     deps.setRuntimeDashboardUrl(detected);
                 }
 
-                const configured = String(process.env.DASHBOARD_REDIRECT_URI || '').trim();
-
-                if (!configured || /localhost|127\.0\.0\.1/i.test(configured)) {
-                    process.env.DASHBOARD_REDIRECT_URI = `${detected}/api/auth/callback`;
-                }
-
                 const isPublic = !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(detected);
 
                 if (isPublic && detected !== announcedPublicOrigin) {
                     announcedPublicOrigin = detected;
-                    announcedCallback = `${detected}/api/auth/callback`;
+                    const callback = oauthRedirectUri(req);
+
                     console.log('\n🔗 رابط الداشبورد الصحيح: ' + detected);
-                    console.log('🔗 سجّل هذا الرابط في Discord > OAuth2 > Redirects:');
-                    console.log('   ' + detected + '/api/auth/callback\n');
 
                     for (const ownerId of ownerRecipients()) {
                         Promise.resolve(client.users?.fetch?.(ownerId))
                             .then(owner => owner?.send(
                                 '🔗 **رابط الداشبورد الصحيح**\n' + detected +
                                 '\n\nسجّل رابط الرجوع في Discord > OAuth2 > Redirects:\n' +
-                                `${detected}/api/auth/callback`
+                                callback
                             ))
                             .catch(() => {});
                     }
@@ -1227,10 +1234,12 @@ module.exports = function setupDashboard(app, deps) {
         );
     }
 
+    let announcedCallback = '';
+
     function oauthRedirectUri(req) {
         const configured = envValue('DASHBOARD_REDIRECT_URI');
         const origin = detectPublicOrigin(req) || `${req.protocol}://${req.get('host')}`;
-        const detected = `${origin}/api/auth/callback`;
+        const detected = `${origin}${callbackPath(req)}`;
 
         // رابط مكتوب على localhost ما ينفع على استضافة عامة — نتجاهله ونكتشفه من الطلب
         const finalUri = configured && !/localhost|127\.0\.0\.1/i.test(configured) ? configured : detected;
@@ -1240,7 +1249,7 @@ module.exports = function setupDashboard(app, deps) {
             announcedCallback = finalUri;
             console.log('🔗 سجّل هذا الرابط في Discord > OAuth2 > Redirects:');
             console.log('   ' + finalUri);
-            console.log('   ورابط الداشبورد اللي يفتحه المستخدم: ' + finalUri.replace(/\/api\/auth\/callback$/, ''));
+            console.log('   ورابط الداشبورد اللي يفتحه المستخدم: ' + finalUri.replace(/\/(api\/auth|auth\/discord)\/callback$/, ''));
         }
 
         return finalUri;
@@ -1307,7 +1316,7 @@ module.exports = function setupDashboard(app, deps) {
     });
 
     // الخطوة 2: ديسكورد يرجّعنا بالكود فنقرأ الحساب ونفتح له جلسة
-    app.get('/api/auth/callback', async (req, res) => {
+    const handleAuthCallback = async (req, res) => {
         const code = String(req.query.code || '');
         const state = String(req.query.state || '');
         const denied = String(req.query.error || '');
@@ -1407,7 +1416,9 @@ module.exports = function setupDashboard(app, deps) {
 
         res.setHeader('Set-Cookie', sessionCookie(req, token, Math.floor(SESSION_TTL / 1000)));
         return res.redirect('/#home');
-    });
+    };
+
+    for (const path of CALLBACK_PATHS) app.get(path, handleAuthCallback);
 
     // هل تسجيل الدخول جاهز؟ + تشخيص كامل (الواجهة تعرضه للزائر)
     app.get('/api/auth/status', (req, res) => {

@@ -1060,22 +1060,23 @@ async function getSettings(guildId) {
         console.error('Settings sanitize error:', error);
     }
 
-    // تحديث كاش الحماية السريع
-    try {
-        const protSnapshot = JSON.parse(JSON.stringify(
-            settings.protections || {}
-        ));
-        const wlSnapshot = Array.isArray(settings.whitelist)
-            ? settings.whitelist.slice()
-            : [];
-
-        protectionsCache.set(guildId, {
-            protections: protSnapshot,
-            whitelist: wlSnapshot
-        });
-    } catch {}
+    refreshProtectionsCache(settings, guildId);
 
     return settings;
+}
+
+function refreshProtectionsCache(settings, guildId) {
+    const key = String(guildId || settings?._id || settings?.guildId || '');
+    if (!key || !settings) return;
+
+    try {
+        protectionsCache.set(key, {
+            protections: JSON.parse(JSON.stringify(settings.protections || {})),
+            whitelist: Array.isArray(settings.whitelist)
+                ? settings.whitelist.slice()
+                : []
+        });
+    } catch {}
 }
 
 
@@ -1330,6 +1331,12 @@ function isNukeFlood(tracker, guildId, limit, windowMs = 8000) {
     return list.length > limit;
 }
 
+function floodWindow(prot) {
+    const raw = Number(prot?.timeframe);
+    if (!Number.isFinite(raw) || raw < 500) return 8000;
+    return Math.min(Math.max(Math.round(raw), 500), 15 * 60 * 1000);
+}
+
 // فترة صلاحية التحذيرين (لو ما كرر السبام خلالها يصفّر العدّاد)
 const SPAM_WARN_WINDOW = 10 * 60 * 1000;
 
@@ -1560,6 +1567,11 @@ async function applyPunishment(member, action, reason) {
         return;
     }
 
+    if (typeof action === 'string' && action.startsWith('shortcut:')) {
+        await punishFor(member.guild, member, member.id, action, reason);
+        return;
+    }
+
     const fullReason = `[Anti-Nuke] ${reason}`;
 
     try {
@@ -1757,6 +1769,12 @@ async function punishFor(guild, member, executorId, action, reason) {
             return true;
         }
 
+        if (action === 'jail' && member) {
+            await jailMember(member);
+            console.log(`[PROTECT] تم تنفيذ jail على ${executorId}`);
+            return true;
+        }
+
         if (action === 'removeroles' && member) {
             const removable = member.roles.cache.filter(
                 role => role.id !== member.guild.id && role.editable
@@ -1920,7 +1938,7 @@ async function protectionAllowed(guild, member, settings) {
         return { allowed: false, level: 'unknown' };
     }
 
-    if (member.id === OWNER_ID) {
+    if (member.id === OWNER_ID || OWNER_IDS.includes(member.id)) {
         return { allowed: true, level: 'owner' };
     }
 
@@ -2626,7 +2644,7 @@ async function runWebhookProtection(guild, auditType, webhookId, label) {
         const hookLimit = metricLimit(prot, 'webhooks', 'create', 5);
 
         if (auditType === AuditLogEvent.WebhookCreate &&
-            isNukeFlood(protectionFloods.webhooks, guild.id, hookLimit)) {
+            isNukeFlood(protectionFloods.webhooks, guild.id, hookLimit, floodWindow(prot))) {
 
             const deletedCount = await deleteAllWebhooks(guild);
 
@@ -2964,14 +2982,7 @@ const migratedSpamActions = new Set();
 function ensureProtections(settings) {
     if (!settings.protections) {
         settings.protections = JSON.parse(JSON.stringify(DEFAULT_PROTECTIONS));
-
-        try {
-            protectionsCache.set(String(settings._id), {
-                protections: JSON.parse(JSON.stringify(settings.protections)),
-                whitelist: (settings.whitelist || []).slice()
-            });
-        } catch {}
-
+        refreshProtectionsCache(settings);
         return settings.protections;
     }
 
@@ -3007,12 +3018,7 @@ function ensureProtections(settings) {
         }
     } catch {}
 
-    try {
-        protectionsCache.set(String(settings._id), {
-            protections: JSON.parse(JSON.stringify(settings.protections)),
-            whitelist: (settings.whitelist || []).slice()
-        });
-    } catch {}
+    refreshProtectionsCache(settings);
 
     return settings.protections;
 }
@@ -3093,6 +3099,22 @@ async function handleSpam(message, prot) {
     }
 
     if (!reason) {
+        const lengthLimit = metricLimit(prot, 'spam', 'length', 400);
+        if (lengthLimit > 0 && content.length > lengthLimit) {
+            reason = `رسالة أطول من الحد (${content.length} > ${lengthLimit})`;
+            sourceMetric = 'length';
+        }
+    }
+
+    if (!reason) {
+        const repeatCharLimit = metricLimit(prot, 'spam', 'repeat', 8);
+        if (repeatCharLimit > 0 && maxRepeatedRun(content) > repeatCharLimit) {
+            reason = `تكرار نفس الحرف أكثر من الحد (${repeatCharLimit})`;
+            sourceMetric = 'repeat';
+        }
+    }
+
+    if (!reason) {
         const contentKey = normalizeText(content).slice(0, 200);
         if (contentKey) {
             const repeatKey = `${key}:same:${contentKey}`;
@@ -3112,7 +3134,7 @@ async function handleSpam(message, prot) {
 
     if (!reason) return false;
 
-    const action = metricAction(prot, 'spam', sourceMetric, 'timeout');
+    const action = metricAction(prot, 'spam', sourceMetric, prot.action || 'timeout');
 
     await message.delete().catch(() => {});
 
@@ -6202,9 +6224,28 @@ const lines = [
 
                     prot.enabled = enabled;
 
-                    if (limit) prot.limit = limit;
+                    if (!prot.metrics || typeof prot.metrics !== 'object' || Array.isArray(prot.metrics)) prot.metrics = {};
+                    if (!prot.metricActions || typeof prot.metricActions !== 'object' || Array.isArray(prot.metricActions)) prot.metricActions = {};
+
+                    const syncMetric = (key, value, isAction) => {
+                        if (value === undefined || value === null) return;
+                        if (isAction) prot.metricActions[key] = value;
+                        else prot.metrics[key] = value;
+                    };
+
+                    const countKeys = sub === 'spam'
+                        ? ['messages']
+                        : metricsFor(sub).map(m => m.key);
+
+                    if (limit) {
+                        prot.limit = limit;
+                        for (const key of countKeys) syncMetric(key, limit, false);
+                    }
                     if (timeframe) prot.timeframe = timeframe * 1000;
-                    if (action) prot.action = action;
+                    if (action) {
+                        prot.action = action;
+                        for (const key of countKeys) syncMetric(key, action, true);
+                    }
 
                     if (sub === 'spam') {
                         const maxLength =
@@ -6212,11 +6253,21 @@ const lines = [
                         const repeated =
                             interaction.options.getInteger('repeated');
 
-                        if (maxLength) prot.maxLength = maxLength;
-                        if (repeated) prot.repeatedChar = repeated;
+                        if (maxLength) {
+                            prot.maxLength = maxLength;
+                            syncMetric('length', maxLength, false);
+                            if (action) syncMetric('length', action, true);
+                        }
+                        if (repeated) {
+                            prot.repeatedChar = repeated;
+                            syncMetric('repeat', repeated, false);
+                            if (action) syncMetric('repeat', action, true);
+                        }
                     }
 
+                    settings.markModified('protections');
                     await settings.save();
+                    refreshProtectionsCache(settings);
 
                     const spamExtra = sub === 'spam'
                         ? `\nأقصى طول للرسالة: **${prot.maxLength}** حرف\n` +
@@ -6245,7 +6296,9 @@ const lines = [
 
                     settings.protections.bots.enabled = enabled;
 
+                    settings.markModified('protections');
                     await settings.save();
+                    refreshProtectionsCache(settings);
 
                     return interaction.reply(
                         `🤖 حماية البوتات **${enabled ? 'مفعلة ✅' : 'متوقفة ❌'}**\n` +
@@ -6291,7 +6344,15 @@ const lines = [
                     if (talk !== null) prot.onTalk = talk;
                     if (image !== null) prot.onImage = image;
                     if (link !== null) prot.onLink = link;
-                    if (action) prot.action = action;
+                    if (action) {
+                        prot.action = action;
+                        prot.metricActions = {
+                            ...(prot.metricActions || {}),
+                            talk: action,
+                            image: action,
+                            links: action
+                        };
+                    }
 
                     prot.enabled = enabled;
 
@@ -6315,7 +6376,9 @@ const lines = [
                         });
                     }
 
+                    settings.markModified('protections');
                     await settings.save();
+                    refreshProtectionsCache(settings);
 
                     const rooms = (prot.channelIds || []).map(id => `<#${id}>`).join(' ') || '—';
 
@@ -6351,7 +6414,9 @@ const lines = [
                     // ==============================
                     if (!enabled) {
                         prot.enabled = false;
+                        settings.markModified('protections');
                         await settings.save();
+                        refreshProtectionsCache(settings);
                         return interaction.reply(
                             `⛔ تم إيقاف حماية الاختصار.`,
                             { ephemeral: true }
@@ -6439,7 +6504,9 @@ const lines = [
                     prot.code = protectedCode;
                     prot.channelId = protectedChannelId;
 
+                    settings.markModified('protections');
                     await settings.save();
+                    refreshProtectionsCache(settings);
 
                     return interaction.reply(
                         `🛡️ تم تفعيل حماية الاختصار: **discord.gg/${protectedCode}**\n` +
@@ -7500,7 +7567,7 @@ client.on('guildMemberAdd', async member => {
                 // ==============================================
                 const joinLimit = metricLimit(botProt, 'bots', 'joins', 3);
 
-                if (isNukeFlood(protectionFloods.botJoins, member.guild.id, joinLimit)) {
+                if (isNukeFlood(protectionFloods.botJoins, member.guild.id, joinLimit, floodWindow(botProt))) {
                     const joinAction = metricAction(botProt, 'bots', 'joins', 'ban');
 
                     await member.ban(
@@ -8251,7 +8318,8 @@ client.on('roleCreate', async role => {
             floodLocked = isNukeFlood(
                 protectionFloods.roles,
                 guild.id,
-                limit
+                limit,
+                floodWindow(prot)
             );
         } catch {}
 
@@ -8295,7 +8363,7 @@ client.on('roleCreate', async role => {
 
                 if (!check.allowed) {
 
-                    const key = `${guild.id}-${executorId}`;
+                    const key = `${guild.id}-${executorId}:create`;
 
                     const exceeded =
                         floodLocked ||
@@ -8438,7 +8506,8 @@ client.on('roleDelete', async role => {
                 floodLocked = isNukeFlood(
                     protectionFloods.roleDeletes,
                     guild.id,
-                    limit
+                    limit,
+                    floodWindow(prot)
                 );
             } catch {}
 
@@ -8455,7 +8524,7 @@ client.on('roleDelete', async role => {
 
                 if (!check.allowed) {
 
-                    const key = `${guild.id}-${executorId}`;
+                    const key = `${guild.id}-${executorId}:delete`;
 
                     const exceeded =
                         floodLocked ||
@@ -8680,7 +8749,8 @@ client.on('channelCreate', async channel => {
             floodLocked = isNukeFlood(
                 protectionFloods.channels,
                 guild.id,
-                limit
+                limit,
+                floodWindow(prot)
             );
         } catch {}
 
@@ -8721,10 +8791,11 @@ client.on('channelCreate', async channel => {
                 });
 
                 let punished = false;
+                let createAction = metricAction(prot, 'channels', 'create', 'ban');
 
                 if (!check.allowed) {
 
-                    const key = `${guild.id}-${executorId}`;
+                    const key = `${guild.id}-${executorId}:create`;
 
                     const exceeded =
                         floodLocked ||
@@ -8749,7 +8820,7 @@ client.on('channelCreate', async channel => {
                         if (
                             check.allowed === false
                         ) {
-                            const createAction = metricAction(prot, 'channels', 'create', 'ban');
+                            createAction = metricAction(prot, 'channels', 'create', 'ban');
                             const punishedNow = await punishFor(
                                 guild,
                                 member,
@@ -8868,7 +8939,8 @@ client.on('channelDelete', async channel => {
                 floodLocked = isNukeFlood(
                     protectionFloods.channelDeletes,
                     guild.id,
-                    limit
+                    limit,
+                    floodWindow(prot)
                 );
             } catch {}
 
@@ -8892,7 +8964,7 @@ client.on('channelDelete', async channel => {
 
                 if (!check.allowed) {
 
-                    const key = `${guild.id}-${executorId}`;
+                    const key = `${guild.id}-${executorId}:delete`;
 
                     const exceeded =
                         floodLocked ||
@@ -10460,8 +10532,13 @@ mountDashboard(app, {
     const initialDashboardUrl = dashboardBaseUrl();
 
     if (initialDashboardUrl) {
+        const initialRedirect = String(process.env.DASHBOARD_REDIRECT_URI || '').trim();
+        const callback = /^https?:\/\//i.test(initialRedirect) && !isLocalHostUrl(initialRedirect)
+            ? initialRedirect
+            : initialDashboardUrl + (/\/auth\/discord\/callback\/?$/i.test(initialRedirect) ? '/auth/discord/callback' : '/api/auth/callback');
+
         console.log('🔗 رابط الداشبورد: ' + initialDashboardUrl);
-        console.log('🔗 سجّل في Discord > OAuth2 > Redirects: ' + initialDashboardUrl + '/api/auth/callback');
+        console.log('🔗 سجّل في Discord > OAuth2 > Redirects: ' + callback);
     } else {
         console.log('🔗 رابط الداشبورد: سيُكتشف ويُرسل عند أول طلب يصل للسيرفر');
     }
